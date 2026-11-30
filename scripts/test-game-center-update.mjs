@@ -66,6 +66,16 @@ try {
   assert.deepEqual(updated.nextGame.winProbability, { awayPercent: 61.2, homePercent: 38.5, sourceUrl: "https://www.espn.com/nfl/game/_/gameId/401872963", asOf: "2026-09-10" });
   assert.equal(JSON.parse(await readFile(outputPath, "utf8")).nextGame.id, "401872963");
 
+  const updatedWithoutBroadcastListing = await updateGameCenter({
+    outputPath,
+    fetchImplementation: async (url) => {
+      if (url === BEARS_SCHEDULE_URL) return { ok: true, status: 200, text: async () => "<script>var nationalGames=[];var regionalGames=[];</script>" };
+      return mockFetch()(url);
+    },
+    updatedAt: "2026-09-10T23:59:00Z",
+  });
+  assert.equal(updatedWithoutBroadcastListing.nextGame.id, "401872963");
+
   assert.throws(() => extractEspnPredictor({ ...predictor, name: "Minnesota Vikings at Chicago Bears" }, updated.nextGame, "2026-09-10"), /does not match/);
 
   await writeFile(outputPath, "preserve-me\n");

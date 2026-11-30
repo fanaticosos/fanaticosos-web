@@ -48,6 +48,7 @@ assert.deepEqual(verifyEspnGameAgainstOfficialSchedule({ ...espnGame, startsAt: 
 assert.equal(verifyGameCenterAgainstOfficialSchedule({ nextGame: espnGame, recentResults: [] }, schedule).verified, true);
 assert.equal(verifyGameCenterAgainstOfficialSchedule({ nextGame: null, recentResults: [{ ...espnGame, status: "final" }] }, schedule).verified, true);
 assert.equal(verifyGameCenterAgainstOfficialSchedule({ nextGame: null, recentResults: [] }, schedule).verified, false);
-assert.throws(() => extractOfficialBearsSchedule("<html></html>"), /contains no Bears games/);
+assert.deepEqual(extractOfficialBearsSchedule("<html></html>"), []);
+assert.deepEqual(extractOfficialBearsSchedule("<script>var nationalGames=[];var regionalGames=[];</script>"), []);
 
 console.log("Passed official Bears schedule verification tests.");
