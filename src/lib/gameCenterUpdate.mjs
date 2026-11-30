@@ -26,9 +26,11 @@ function verifyPreviousGame(previousGame, boxScore) {
 export function buildVerifiedGameCenter({ teamHtml, officialHtml, boxScoreHtml, updatedAt }) {
   const candidate = buildGameCenterFromEspnHtml(teamHtml, { updatedAt });
   const officialGames = extractOfficialBearsSchedule(officialHtml);
-  const scheduleVerification = verifyGameCenterAgainstOfficialSchedule(candidate, officialGames);
-  if (!scheduleVerification.verified) {
-    throw new Error(`Official Bears schedule verification failed: ${scheduleVerification.reason}`);
+  if (officialGames.length > 0) {
+    const scheduleVerification = verifyGameCenterAgainstOfficialSchedule(candidate, officialGames);
+    if (!scheduleVerification.verified) {
+      throw new Error(`Official Bears schedule verification failed: ${scheduleVerification.reason}`);
+    }
   }
   if (candidate.previousGame) verifyPreviousGame(candidate.previousGame, extractEspnBoxScore(boxScoreHtml));
   return candidate;

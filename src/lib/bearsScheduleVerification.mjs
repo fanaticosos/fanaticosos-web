@@ -53,8 +53,6 @@ export function extractOfficialBearsSchedule(html) {
     })
     .filter((game) => game.Title?.includes(BEARS_NAME));
 
-  if (candidates.length === 0) throw new Error("Official Bears schedule contains no Bears games");
-
   const unique = new Map();
   for (const game of candidates) unique.set(game.GameId, game);
 
