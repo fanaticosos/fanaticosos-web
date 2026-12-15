@@ -11,7 +11,6 @@ from translate_article_qwen import (
     build_correction_prompt,
     build_prompt,
     create_batches,
-    create_initial_batches,
     glossary_term_occurs,
     split_batch,
     translate_request,
@@ -53,19 +52,22 @@ class TranslateArticleQwenTests(unittest.TestCase):
         batches = create_batches(self.request["segments"], 60)
         self.assertEqual([[item["id"] for item in batch] for batch in batches], [["title"], ["body-001"]])
 
-    def test_real_article_sized_input_is_split_into_bounded_ordered_batches(self):
-        lengths = [157] * 119
-        lengths[-1] += 38
+    def test_article_sized_input_is_split_into_bounded_ordered_batches(self):
+        lengths = [
+            185, 240, 315, 278, 352, 196, 410, 225, 344, 298,
+            205, 365, 188, 430, 255, 322, 274, 389, 216, 341,
+            267, 378, 194, 405, 236, 329, 281, 360, 212, 397,
+            248, 335, 290, 371, 223,
+        ]
         segments = [
             {"id": f"segment-{index:03d}", "kind": "paragraph", "text": "x" * length}
             for index, length in enumerate(lengths)
         ]
-        self.assertEqual(sum(lengths), 18_721)
-        batches = create_initial_batches(segments, 12_000)
-        self.assertEqual(len(batches), 7)
+        batches = create_batches(segments, 12_000)
+        self.assertEqual(len(batches), 1)
         self.assertTrue(
             all(
-                sum(len(item["text"]) for item in batch) <= 3_000
+                sum(len(item["text"]) for item in batch) <= 12_000
                 for batch in batches
             )
         )

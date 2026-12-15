@@ -117,19 +117,6 @@ def create_batches(
     return batches
 
 
-SAFE_INITIAL_BATCH_CHARACTERS = 3_000
-
-
-def create_initial_batches(
-    segments: list[dict[str, Any]], configured_max_batch_characters: int
-) -> list[list[dict[str, Any]]]:
-    """Keep one Qwen response comfortably inside the configured output budget."""
-    return create_batches(
-        segments,
-        min(configured_max_batch_characters, SAFE_INITIAL_BATCH_CHARACTERS),
-    )
-
-
 def split_batch(
     segments: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -414,14 +401,7 @@ def translate_request(
         return batch_translations
 
     translated: list[dict[str, str]] = []
-    batches = create_initial_batches(normalized["segments"], max_batch_characters)
-    for batch_number, batch in enumerate(batches, start=1):
-        batch_characters = sum(len(segment["text"]) for segment in batch)
-        print(
-            f"Translation batch {batch_number}/{len(batches)}: "
-            f"{len(batch)} segments, {batch_characters} characters",
-            flush=True,
-        )
+    for batch in create_batches(normalized["segments"], max_batch_characters):
         translated.extend(translate_batch(batch))
 
     result = {
