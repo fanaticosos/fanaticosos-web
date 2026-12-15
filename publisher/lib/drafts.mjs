@@ -40,6 +40,14 @@ function optionalText(value, field, maximum) {
   return selected;
 }
 
+function descriptionWithoutAccidentalSlug(value) {
+  if (typeof value !== "string") return value;
+  return value.replace(
+    /["']?\s*\r?\n\s*slug\s*:\s*["'][a-z0-9]+(?:-[a-z0-9]+)*["']?\s*$/i,
+    "",
+  );
+}
+
 export function validateOwnerFields(value) {
   if (value == null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("draft must be an object");
@@ -64,7 +72,11 @@ export function validateOwnerFields(value) {
   }
   return {
     title: requiredText(value.title, "title", 300),
-    description: requiredText(value.description, "description", 500),
+    description: requiredText(
+      descriptionWithoutAccidentalSlug(value.description),
+      "description",
+      500,
+    ),
     body: requiredText(value.body, "body", 100_000),
     category: requiredText(value.category, "category", 100),
     season: value.season,
