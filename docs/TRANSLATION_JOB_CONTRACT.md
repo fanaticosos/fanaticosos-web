@@ -85,4 +85,6 @@ Glossary version 5 also enforces reviewed editorial phrases where a literal but 
 
 The template is intentionally not enabled and does not run a persistent model listener. The future private publishing workflow starts one instance for a prepared job. systemd applies the approved five-minute runtime, 16 GiB memory, 1 GiB swap, control-group cleanup, private network, read-only host filesystem, and mode-`0600` output boundaries automatically.
 
+Within one job the worker starts a single `llama-server` on `127.0.0.1` with an ephemeral port, loads the model once, serves every batch from it, and terminates it with its whole process group when the job ends, fails or is stopped (`scripts/translation/qwen_runtime.py`). This is job-scoped, not a persistent listener and not a system service; the owner approved the distinction on 2026-12-15. The worker also bounds how many model calls one job may make, so a batch that keeps failing validation stops quickly and explicitly instead of regenerating until the runtime ceiling kills it.
+
 Installing the template into `/etc/systemd/system` and authorizing the private editor to start instances are separate deployment actions requiring owner approval and server-side verification.

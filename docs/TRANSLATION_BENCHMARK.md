@@ -90,7 +90,15 @@ Qwen may enter the publishing workflow only through a bounded transient systemd 
 - a 1 GiB swap ceiling;
 - a five-minute initial runtime ceiling, adjustable only from measured full-article evidence;
 - control-group termination so children cannot survive a timeout or failure;
-- no persistent model listener;
+- no persistent model listener. Amended by the owner on 2026-12-15: the job may
+  start one `llama-server` of its own, bound to `127.0.0.1` on an ephemeral
+  port, for the lifetime of that single job only. It is still not persistent and
+  still not a system service. The original runner started `llama-cli` once per
+  prompt, so the 8B model was reloaded for every batch, every correction prompt
+  and every half of a split batch; a 28 KB article therefore exhausted a
+  two-hour runtime ceiling without producing a result. The job-scoped server
+  loads the model once and is terminated with its whole process group on every
+  exit path;
 - private mode-`0600` working output;
 - structured input and output with stable segment identifiers;
 - automatic validation of names, teams, scores, statistics, quotations, and glossary terms;

@@ -19,7 +19,8 @@ from article_contract import (
     validate_translation_result,
 )
 from benchmark_opus import atomic_write_json, read_json
-from benchmark_qwen import extract_translations, run_llama
+from benchmark_qwen import extract_translations
+from qwen_runtime import QwenServer, resolve_server
 
 ENGINE = "llama.cpp"
 MODEL = "Qwen/Qwen3-8B-GGUF"
@@ -357,6 +358,7 @@ def translate_request(
     runtime_version: str,
     configuration_version: str,
     max_batch_characters: int,
+    max_model_calls: int = 0,
 ) -> dict[str, Any]:
     normalized = validate_translation_request(request)
     if not isinstance(glossary.get("version"), int) or glossary["version"] < 1:
@@ -366,9 +368,26 @@ def translate_request(
     if not isinstance(glossary.get("protectedNames"), list):
         raise ValueError("glossary protectedNames must be an array")
 
+    batches = create_batches(normalized["segments"], max_batch_characters)
+    # Every correction prompt and every half of a split batch is another full
+    # generation. Bounding them turns a runaway job into a fast, explicit
+    # failure instead of a silent spiral that ends at the runtime ceiling.
+    budget = max_model_calls if max_model_calls > 0 else 3 * len(batches) + 6
+    spent = 0
+
+    def invoke_bounded(prompt: str) -> str:
+        nonlocal spent
+        if spent >= budget:
+            raise ValueError(
+                f"translation stopped after its budget of {budget} model calls; "
+                "the segment or the glossary needs owner review, not another retry"
+            )
+        spent += 1
+        return invoke(prompt)
+
     def translate_batch(batch: list[dict[str, Any]]) -> list[dict[str, str]]:
         expected_ids = [segment["id"] for segment in batch]
-        raw_output = invoke(build_prompt(batch, glossary))
+        raw_output = invoke_bounded(build_prompt(batch, glossary))
         try:
             values = extract_translations(raw_output, expected_ids)
         except ValueError:
@@ -383,7 +402,7 @@ def translate_request(
             try:
                 validate_segment_translation(segment, translation, glossary)
             except ValueError as error:
-                correction_output = invoke(
+                correction_output = invoke_bounded(
                     build_correction_prompt(
                         segment,
                         glossary,
@@ -401,7 +420,6 @@ def translate_request(
         return batch_translations
 
     translated: list[dict[str, str]] = []
-    batches = create_batches(normalized["segments"], max_batch_characters)
     for batch_number, batch in enumerate(batches, start=1):
         batch_characters = sum(len(segment["text"]) for segment in batch)
         print(
@@ -432,6 +450,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--request", required=True, type=Path)
     parser.add_argument("--glossary", required=True, type=Path)
     parser.add_argument("--llama-cli", required=True, type=Path)
+    # Defaults to llama-server beside llama-cli, so the systemd unit needs no
+    # change to pick up the job-scoped runtime.
+    parser.add_argument("--llama-server", type=Path, default=None)
+    parser.add_argument("--server-log", type=Path, default=None)
+    parser.add_argument("--max-model-calls", type=int, default=0)
     parser.add_argument("--model-file", required=True, type=Path)
     parser.add_argument("--model-revision", required=True)
     parser.add_argument("--runtime-version", required=True)
@@ -450,38 +473,43 @@ def main() -> None:
     args = parse_args()
     if args.output.exists():
         raise ValueError("output file already exists")
-    if not args.llama_cli.is_file() or not os.access(args.llama_cli, os.X_OK):
-        raise ValueError("llama-cli must be an executable file")
     if not args.model_file.is_file():
         raise ValueError("model file does not exist")
+    # Resolved before the model is touched: a missing binary costs seconds, not
+    # the whole runtime ceiling.
+    server_binary = resolve_server(args.llama_cli, args.llama_server)
 
     request = read_json(args.request)
     glossary = read_json(args.glossary)
 
     raw_outputs: list[str] = []
 
-    def invoke(prompt: str) -> str:
-        output, _, _ = run_llama(
-            args.llama_cli,
-            args.model_file,
-            prompt,
-            args.threads,
-            args.context,
-            args.output_tokens,
-        )
-        raw_outputs.append(output)
-        return output
-
     try:
-        result = translate_request(
-            request,
-            glossary,
-            invoke,
-            model_revision=args.model_revision,
-            runtime_version=args.runtime_version,
-            configuration_version=args.configuration_version,
-            max_batch_characters=args.max_batch_characters,
-        )
+        with QwenServer(
+            server_binary,
+            args.model_file,
+            threads=args.threads,
+            context=args.context,
+            log_path=args.server_log,
+        ) as server:
+            print(f"Model loaded once for this job from {args.model_file}", flush=True)
+
+            def invoke(prompt: str) -> str:
+                output = server.complete(prompt, args.output_tokens)
+                raw_outputs.append(output)
+                return output
+
+            result = translate_request(
+                request,
+                glossary,
+                invoke,
+                model_revision=args.model_revision,
+                runtime_version=args.runtime_version,
+                configuration_version=args.configuration_version,
+                max_batch_characters=args.max_batch_characters,
+                max_model_calls=args.max_model_calls,
+            )
+            print(f"Model calls used: {server.calls}", flush=True)
     except Exception as error:
         if args.failure_output is not None and raw_outputs:
             write_failure_artifact(args.failure_output, error, raw_outputs[-1])
