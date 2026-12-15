@@ -3,6 +3,7 @@
 import copy
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -670,6 +671,41 @@ class TranslateArticleQwenTests(unittest.TestCase):
             self.assertEqual(artifact["error"], "invalid response")
             self.assertEqual(len(artifact["lastRawOutput"]), 1_000_000)
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_runaway_corrections_stop_at_the_call_budget(self):
+        """A segment that never validates must fail fast, not burn the ceiling.
+
+        Before this bound, every rejected segment bought another full
+        generation, and a long article spiralled until systemd killed it.
+        """
+        calls = []
+        request = copy.deepcopy(self.request)
+        request["segments"] = [
+            {"id": f"body-{index:03d}", "kind": "paragraph",
+             "text": f"El equipo anotó en la jugada número {index}."}
+            for index in range(1, 9)
+        ]
+
+        def invoke(prompt: str) -> str:
+            # Unparseable output makes translate_batch split the batch and
+            # regenerate both halves, which is the spiral that burned the
+            # runtime ceiling on 2026-12-15.
+            calls.append(prompt)
+            return "not json"
+
+        with self.assertRaises(ValueError) as caught:
+            translate_request(
+                request,
+                self.glossary,
+                invoke,
+                model_revision="model-revision",
+                runtime_version="runtime-version",
+                configuration_version="1",
+                max_batch_characters=10_000,
+                max_model_calls=2,
+            )
+        self.assertIn("budget", str(caught.exception))
+        self.assertEqual(len(calls), 2, "the budget must cap total model calls")
 
 
 if __name__ == "__main__":
