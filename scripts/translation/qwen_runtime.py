@@ -27,10 +27,20 @@ from typing import Any
 
 HOST = "127.0.0.1"
 SERVER_NAME = "llama-server"
+# llama-cli needed --single-turn because llama.cpp stayed available for another
+# conversational turn after answering (TRANSLATION_BENCHMARK.md). The server
+# needs the same guard: without it the model closes its JSON and keeps writing
+# until n_predict is spent, which on CPU costs the rest of the runtime ceiling.
+STOP_SEQUENCES = ["<|im_end|>", "<|im_start|>"]
 READY_TIMEOUT_SECONDS = 900
 READY_POLL_SECONDS = 1.0
 SHUTDOWN_GRACE_SECONDS = 20
-REQUEST_TIMEOUT_SECONDS = 3600
+# No inner request timeout by default. systemd's RuntimeMaxSec plus
+# KillMode=control-group is the single ceiling for a job. A second, tighter
+# limit here killed a healthy generation that was still producing tokens
+# (2026-12-15), which is exactly the mistake of answering slowness with a
+# timeout instead of measuring it.
+REQUEST_TIMEOUT_SECONDS: float | None = None
 
 
 def resolve_server(llama_cli: Path, explicit: Path | None = None) -> Path:
@@ -68,7 +78,7 @@ class QwenServer:
         context: int,
         log_path: Path | None = None,
         ready_timeout: float = READY_TIMEOUT_SECONDS,
-        request_timeout: float = REQUEST_TIMEOUT_SECONDS,
+        request_timeout: float | None = REQUEST_TIMEOUT_SECONDS,
     ) -> None:
         self.server_binary = Path(server_binary)
         self.model_file = Path(model_file)
@@ -190,6 +200,7 @@ class QwenServer:
                 "temperature": 0,
                 "top_k": 1,
                 "seed": 0,
+                "stop": STOP_SEQUENCES,
                 # The system block and glossary prefix repeat across batches;
                 # caching them keeps prompt evaluation off the critical path.
                 "cache_prompt": True,

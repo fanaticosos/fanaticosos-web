@@ -132,6 +132,8 @@ class QwenRuntimeTests(unittest.TestCase):
             self.assertEqual(payload["seed"], 0)
             self.assertTrue(payload["cache_prompt"], "the repeated prefix must be cached")
             self.assertEqual(payload["n_predict"], 64)
+            self.assertIn("<|im_end|>", payload["stop"],
+                          "the turn must stop at the end of the answer, as --single-turn did")
 
     # -- lifecycle ---------------------------------------------------------
     def test_server_is_stopped_when_the_job_finishes(self) -> None:
