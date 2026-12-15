@@ -37,6 +37,20 @@ test("database draft store creates, reloads, and lists the current revision", as
   }
 });
 
+test("database drafts remove an accidentally pasted slug line from the description", async () => {
+  const database = await fixture();
+  try {
+    const created = createDatabaseDraft(database, {
+      ...owner,
+      description: 'Resumen del partido."\nslug: "bears-semana-15-2026',
+    });
+    assert.equal(created.description, "Resumen del partido.");
+    assert.equal(readDatabaseDraft(database, created.articleId).description, "Resumen del partido.");
+  } finally {
+    closeDatabase(database);
+  }
+});
+
 test("database draft update preserves no-ops and records revision history", async () => {
   const database = await fixture();
   try {
