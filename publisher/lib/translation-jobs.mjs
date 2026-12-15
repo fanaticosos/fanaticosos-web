@@ -6,9 +6,9 @@ import { markdownToNarrationScript, normalizeNarrationScript, plainNarrationText
 import { normalizeArticleMarkdown } from "./article-markdown.mjs";
 
 const JOB_ID = /^translation-[0-9a-f]{32}-r[1-9][0-9]*-[0-9a-f]{8}$/;
-// The systemd worker has a 60-minute hard stop. Allow reconciliation two
+// The systemd worker has a 120-minute hard stop. Allow reconciliation two
 // additional minutes so systemd can record the authoritative result first.
-const JOB_TIMEOUT_MS = 62 * 60 * 1000;
+const JOB_TIMEOUT_MS = 122 * 60 * 1000;
 let translationQueueBusy = false;
 
 async function atomicJson(path, value) {

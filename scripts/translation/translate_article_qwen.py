@@ -401,7 +401,14 @@ def translate_request(
         return batch_translations
 
     translated: list[dict[str, str]] = []
-    for batch in create_batches(normalized["segments"], max_batch_characters):
+    batches = create_batches(normalized["segments"], max_batch_characters)
+    for batch_number, batch in enumerate(batches, start=1):
+        batch_characters = sum(len(segment["text"]) for segment in batch)
+        print(
+            f"Translation batch {batch_number}/{len(batches)}: "
+            f"{len(batch)} segments, {batch_characters} characters",
+            flush=True,
+        )
         translated.extend(translate_batch(batch))
 
     result = {
@@ -428,13 +435,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model-file", required=True, type=Path)
     parser.add_argument("--model-revision", required=True)
     parser.add_argument("--runtime-version", required=True)
-    parser.add_argument("--configuration-version", default="9")
+    parser.add_argument("--configuration-version", default="10")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--failure-output", type=Path)
     parser.add_argument("--threads", type=int, default=12)
-    parser.add_argument("--context", type=int, default=8192)
-    parser.add_argument("--output-tokens", type=int, default=3072)
-    parser.add_argument("--max-batch-characters", type=int, default=12_000)
+    parser.add_argument("--context", type=int, default=16_384)
+    parser.add_argument("--output-tokens", type=int, default=6_144)
+    parser.add_argument("--max-batch-characters", type=int, default=20_000)
     return parser.parse_args()
 
 
