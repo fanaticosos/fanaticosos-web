@@ -422,6 +422,20 @@ class TranslateArticleQwenTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing protected values"):
             validate_segment_translation(segment, "They win in the city", self.glossary)
 
+    def test_accepts_week_and_year_when_they_are_not_slug_metadata(self):
+        segment = {
+            "id": "description",
+            "kind": "description",
+            "text": "Chicago mejoró a 11-2 antes de la Semana 15 de 2026.",
+            "preserve": [],
+        }
+        glossary = {"version": 1, "protectedNames": ["Chicago"], "terms": []}
+        validate_segment_translation(
+            segment,
+            "Chicago improved to 11-2 before Week 15 of the 2026 season.",
+            glossary,
+        )
+
     def test_accepts_equivalent_billion_conversion(self):
         segment = {
             "id": "body-005",
