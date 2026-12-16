@@ -4,11 +4,13 @@ import { join } from "node:path";
 
 import { markdownToNarrationScript, normalizeNarrationScript, plainNarrationText, stripEditorialMasthead } from "./narration-scripts.mjs";
 import { normalizeArticleMarkdown } from "./article-markdown.mjs";
+import { RUNNING_TRANSLATION_TIMEOUT_MS } from "./translation-timeouts.mjs";
 
 const JOB_ID = /^translation-[0-9a-f]{32}-r[1-9][0-9]*-[0-9a-f]{8}$/;
 // The systemd worker has a 120-minute hard stop. Allow reconciliation two
 // additional minutes so systemd can record the authoritative result first.
-const JOB_TIMEOUT_MS = 122 * 60 * 1000;
+// Shared with every store so the publisher and the worker cannot disagree.
+const JOB_TIMEOUT_MS = RUNNING_TRANSLATION_TIMEOUT_MS;
 let translationQueueBusy = false;
 
 async function atomicJson(path, value) {
