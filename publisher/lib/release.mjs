@@ -1,7 +1,28 @@
+import { createHash } from "node:crypto";
 import { extname } from "node:path";
 import yaml from "js-yaml";
 import { normalizeArticleMarkdown } from "./article-markdown.mjs";
 import { translationAcceptedForDraft } from "./translation-jobs.mjs";
+
+// The prose a release will serve, as a pair of checksums. A release records
+// this when it is built and publication recomputes it from the draft and the
+// translation held right then: if either side moved, the two disagree and the
+// release is refused instead of shipping text nobody has seen.
+//
+// It covers only what readers get. Nothing that moves on its own goes in —
+// no publication date, no build metadata, no audio — so recomputing it later
+// gives the same answer whenever the underlying prose is the same.
+export function articleProseDigest({ draft, translation }) {
+  const body = (value) => normalizeArticleMarkdown(value ?? "").trim();
+  const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+  return {
+    es: sha256(JSON.stringify({ title: draft.title, description: draft.description, body: body(draft.body) })),
+    en: sha256(JSON.stringify({
+      title: translation.result?.title, description: translation.result?.description,
+      body: body(translation.result?.body),
+    })),
+  };
+}
 
 export function slugify(value) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

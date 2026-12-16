@@ -15,6 +15,7 @@ import { translationAcceptedForDraft, translationSourceRevision } from "./lib/tr
 import { audioPolicyIsCurrent, ttsPolicyRevision, ttsPolicyRevisions, ttsRequestForLocale, ttsRequestsForDraft } from "./lib/tts-jobs.mjs";
 import { ttsPreflight } from "./lib/tts-preflight.mjs";
 import { previewErrorPage, previewPage, renderMarkdown } from "./lib/preview.mjs";
+import { articleProseDigest } from "./lib/release.mjs";
 import { rebaseReusableArtifacts } from "./lib/artifact-revisions.mjs";
 import { databaseReleaseStore, filesystemReleaseStore } from "./lib/release-store.mjs";
 import { databaseDeploymentStore, filesystemDeploymentStore } from "./lib/deployment-store.mjs";
@@ -93,6 +94,19 @@ export function audioWithFreshness(audio, requests, currentPolicyRevision) {
   if (!audio || audio.status !== "completed") return audio;
   const staleLocales = staleAudioLocales(audio, requests, currentPolicyRevision);
   return staleLocales.length ? { ...audio, status: "stale", staleLocales } : audio;
+}
+
+// The release carries a checksum of the prose it was built from. Comparing it
+// against the prose held right now is the only thing that proves the text
+// about to go live is the text the owner has seen: matching revision numbers
+// do not, because two releases of one revision can hold different English.
+export function proseDrift(recorded, current) {
+  if (!recorded?.es || !recorded?.en) {
+    return "Esta vista previa se creó antes de que se registrara el texto; vuelve a crearla antes de publicar.";
+  }
+  const stale = [recorded.es !== current.es && "español", recorded.en !== current.en && "inglés"].filter(Boolean);
+  if (stale.length === 0) return null;
+  return `El texto en ${stale.join(" y ")} cambió después de crear esta vista previa; vuelve a crearla antes de publicar.`;
 }
 
 export function releaseArtifactsEligible({ draft, audio, requests, release, deployment, currentPolicyRevision }) {
@@ -647,9 +661,11 @@ export function createPublisherServer({
       const publishMatch = PUBLISH_PATH.exec(url.pathname);
       if (publishMatch && request.method === "POST") {
         await musicStore.publication();
-        const value = await requestJson(request); const [draft, release, audio] = await Promise.all([draftStore.read(publishMatch[1]), releaseStore.read(publishMatch[1]), audioStore.read(publishMatch[1])]);
+        const value = await requestJson(request); const [draft, release, audio, translation] = await Promise.all([draftStore.read(publishMatch[1]), releaseStore.read(publishMatch[1]), audioStore.read(publishMatch[1]), translationStore.read(publishMatch[1])]);
         if (value.expectedRevision !== draft.revision || release.status !== "completed" || release.draftRevision !== draft.revision) throw new Error("La vista previa actual debe validarse antes de publicar.");
         if (release.manifest?.assets?.esAudio?.sha256 !== audio.jobs?.es?.result?.sha256 || release.manifest?.assets?.enAudio?.sha256 !== audio.jobs?.en?.result?.sha256) throw new Error("Uno de los audios cambió; vuelve a crear la vista previa antes de publicar.");
+        const drift = proseDrift(release.manifest?.prose, articleProseDigest({ draft, translation }));
+        if (drift) throw new Error(drift);
         const deployment = await deploymentStore.queue({ articleId: draft.articleId, draftRevision: draft.revision, releaseJobId: release.jobId });
         await createNotification(notificationsRoot, { level: "info", event: "deployment-started", articleId: draft.articleId, message: `Publicación iniciada: ${draft.title}` }); return json(response, 202, { deployment });
       }
