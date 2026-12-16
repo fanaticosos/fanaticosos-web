@@ -77,6 +77,39 @@ test("translation timeout starts at the lease rather than queue admission", asyn
   } finally { closeDatabase(database); }
 });
 
+test("an owner correction never keeps the narration of the previous body", async () => {
+  // 2026-12-16: the English article showed the new text while its audio read
+  // the previous one, because a correction without a script reused the old one.
+  const root = await mkdtemp(join(tmpdir(), "translation-narration-test-"));
+  const queueRoot = join(root, "queue"); const jobsRoot = join(root, "jobs"); const artifactsRoot = join(root, "artifacts");
+  await mkdir(jobsRoot); const database = await openDatabase(join(root, "publisher.sqlite"));
+  try {
+    const draft = createDatabaseDraft(database, owner);
+    const store = databaseTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot });
+    const queued = await store.queue({ draft });
+    await rename(join(queueRoot, queued.jobId), join(jobsRoot, queued.jobId));
+    const request = JSON.parse(await readFile(join(jobsRoot, queued.jobId, "request.json"), "utf8"));
+    await writeFile(join(jobsRoot, queued.jobId, "result.json"), JSON.stringify({
+      sourceRevision: queued.sourceRevision,
+      segments: request.segments.map(({ id, text }) => ({ id, translation: `OLD:${text}` })),
+      engine: "qwen", model: "test", generatedAt: "2026-12-16T01:00:00.000Z",
+    }));
+    await store.reconcile({});
+    const first = await store.read(draft.articleId);
+    assert.equal(first.status, "completed");
+    assert.match(first.result.narrationScript, /OLD:/, "the first narration comes from the first body");
+
+    // The owner saves a corrected English body and sends no narration script.
+    const corrected = await store.update(draft.articleId, draft.revision, {
+      title: "New title", description: "New description", body: "The defense forced a fumble in the red zone.",
+    }, draft);
+    assert.doesNotMatch(corrected.result.narrationScript, /OLD:/,
+      "a narration must never outlive the body it narrates");
+    assert.match(corrected.result.narrationScript, /red zone/,
+      "the narration must come from the body the owner just saved");
+  } finally { closeDatabase(database); }
+});
+
 test("a valid late result completes a translation the publisher already failed", async () => {
   // 2026-12-15: a worker kept generating past the publisher's deadline, was
   // marked failed, and then wrote a valid result nothing would accept. The owner

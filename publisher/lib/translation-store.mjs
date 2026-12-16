@@ -9,7 +9,7 @@ import {
   startDatabaseTranslation,
 } from "./database-translations.mjs";
 import { writeTranslationArtifact } from "./translation-artifacts.mjs";
-import { normalizeNarrationScript } from "./narration-scripts.mjs";
+import { markdownToNarrationScript, normalizeNarrationScript, plainNarrationText } from "./narration-scripts.mjs";
 import {
   queueTranslation, readTranslationState, reconcileTranslations, renderEnglish,
   translationRequestForDraft, translationSourceRevision, updateTranslationResult, writeTranslationRequest,
@@ -61,7 +61,17 @@ export function databaseTranslationStore({ database, queueRoot, jobsRoot, artifa
       const rebound = { ...previous, draftRevision: draft.revision, sourceRevision: translationSourceRevision(draft), bodyLayout };
       const corrected = {
         ...result,
-        narrationScript: normalizeNarrationScript(result?.narrationScript ?? previous.result?.narrationScript ?? "", "English narration script"),
+        // A narration must never outlive the body it narrates. When the owner
+        // sends no script, derive one from the English body they did send, the
+        // same way renderEnglish does for an automatic translation. Reusing the
+        // previous script here published audio that read the old article
+        // (2026-12-16).
+        narrationScript: normalizeNarrationScript(
+          result?.narrationScript?.trim()
+            ? result.narrationScript
+            : markdownToNarrationScript(result?.body ?? "", plainNarrationText),
+          "English narration script",
+        ),
       };
       const value = artifactValue(rebound, corrected, previous.provenance, now, { ownerRevision, ownerReviewedAt: now.toISOString() });
       const artifact = await writeTranslationArtifact(artifactsRoot, value);
