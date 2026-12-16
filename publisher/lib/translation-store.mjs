@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import {
   completeDatabaseTranslation, correctDatabaseTranslation, failDatabaseTranslation,
-  listActiveDatabaseTranslations, queueDatabaseTranslation, readDatabaseTranslationState,
+  listActiveDatabaseTranslations, listRecoverableDatabaseTranslations, queueDatabaseTranslation,
+  readDatabaseTranslationState, recoverDatabaseTranslation,
   startDatabaseTranslation,
 } from "./database-translations.mjs";
 import { writeTranslationArtifact } from "./translation-artifacts.mjs";
@@ -13,8 +14,9 @@ import {
   queueTranslation, readTranslationState, reconcileTranslations, renderEnglish,
   translationRequestForDraft, translationSourceRevision, updateTranslationResult, writeTranslationRequest,
 } from "./translation-jobs.mjs";
+import { RUNNING_TRANSLATION_TIMEOUT_MS } from "./translation-timeouts.mjs";
 
-const TIMEOUT_MS = 62 * 60 * 1000;
+const TIMEOUT_MS = RUNNING_TRANSLATION_TIMEOUT_MS;
 
 export function filesystemTranslationStore({ queueRoot, statesRoot, jobsRoot }) {
   return {
@@ -65,22 +67,25 @@ export function databaseTranslationStore({ database, queueRoot, jobsRoot, artifa
       const artifact = await writeTranslationArtifact(artifactsRoot, value);
       return correctDatabaseTranslation(database, { draft, result: corrected, artifactPath: artifact.path, checksumSha256: artifact.checksumSha256, now });
     },
+    async acceptResult(state, result, now) {
+      if (result.sourceRevision !== state.sourceRevision) throw new Error("translation result source revision is invalid");
+      const rendered = renderEnglish(result, state);
+      const value = artifactValue(state, rendered, {
+        engine: result.engine, model: result.model, modelRevision: result.modelRevision,
+        runtimeVersion: result.runtimeVersion, configurationVersion: result.configurationVersion,
+        glossaryVersion: result.glossaryVersion, generatedAt: result.generatedAt,
+      }, now);
+      const artifact = await writeTranslationArtifact(artifactsRoot, value);
+      return completeDatabaseTranslation(database, { jobId: state.jobId, result: rendered,
+        provenance: value.provenance, artifactPath: artifact.path, checksumSha256: artifact.checksumSha256, now });
+    },
     async reconcile({ onComplete, onFailure, now = new Date() }) {
       for (const state of listActiveDatabaseTranslations(database)) {
         const root = join(jobsRoot, state.jobId);
         const result = await optionalJson(join(root, "result.json"));
         if (result) {
           if (state.status === "queued") startDatabaseTranslation(database, state.jobId, "systemd", new Date(now.getTime() + TIMEOUT_MS), now);
-          if (result.sourceRevision !== state.sourceRevision) throw new Error("translation result source revision is invalid");
-          const rendered = renderEnglish(result, state);
-          const value = artifactValue(state, rendered, {
-            engine: result.engine, model: result.model, modelRevision: result.modelRevision,
-            runtimeVersion: result.runtimeVersion, configurationVersion: result.configurationVersion,
-            glossaryVersion: result.glossaryVersion, generatedAt: result.generatedAt,
-          }, now);
-          const artifact = await writeTranslationArtifact(artifactsRoot, value);
-          const completed = completeDatabaseTranslation(database, { jobId: state.jobId, result: rendered,
-            provenance: value.provenance, artifactPath: artifact.path, checksumSha256: artifact.checksumSha256, now });
+          const completed = await this.acceptResult(state, result, now);
           await onComplete?.(completed);
           continue;
         }
@@ -93,6 +98,18 @@ export function databaseTranslationStore({ database, queueRoot, jobsRoot, artifa
           const failed = failDatabaseTranslation(database, state.jobId, "La traducción excedió su límite automático y fue detenida.", now);
           await onFailure?.(failed);
         }
+      }
+      // A worker that outlived the publisher's deadline can still have written a
+      // valid result. Accept it instead of asking the owner to pay for the whole
+      // generation again. The model is never run again: only the result already
+      // on disk is read, and only for the article's current revision, with its
+      // source revision checked exactly as a timely result is.
+      for (const state of listRecoverableDatabaseTranslations(database)) {
+        const result = await optionalJson(join(jobsRoot, state.jobId, "result.json"));
+        if (!result || result.sourceRevision !== state.sourceRevision) continue;
+        const recovered = recoverDatabaseTranslation(database, state.jobId, now);
+        const completed = await this.acceptResult(recovered, result, now);
+        await onComplete?.(completed);
       }
     },
   };

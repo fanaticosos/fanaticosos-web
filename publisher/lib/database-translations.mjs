@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { withTransaction } from "./database.mjs";
 import { translationSourceRevision } from "./translation-jobs.mjs";
+import { RUNNING_TRANSLATION_TIMEOUT_MS } from "./translation-timeouts.mjs";
 
 const JOB_ID = /^translation-[0-9a-f]{32}-r[1-9][0-9]*-[0-9a-f]{8}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -120,6 +121,41 @@ export function listActiveDatabaseTranslations(database) {
     WHERE j.type = 'translation' AND j.status IN ('queued', 'leased', 'retry_wait')
     ORDER BY j.created_at, j.id
   `).all().map(storedState);
+}
+
+export function listRecoverableDatabaseTranslations(database) {
+  // A worker can legitimately outlive the publisher's deadline and still write a
+  // valid result (2026-12-15). Such a job is failed in the database while its
+  // result sits on disk, so reconciliation must be allowed to look at it.
+  // Only the article's current revision qualifies: an older revision's result is
+  // stale by definition and must never be revived.
+  return database.prepare(`${SELECT_STATE}
+    JOIN articles art ON art.id = r.article_id AND art.current_revision_id = r.id
+    WHERE j.type = 'translation' AND j.status = 'failed'
+    ORDER BY j.finished_at DESC, j.id
+  `).all().map(storedState);
+}
+
+export function recoverDatabaseTranslation(database, jobId, now = new Date()) {
+  // Put a failed job and its artifact back into the states completion expects,
+  // so a late result goes through exactly the same accepted path as a timely
+  // one. The model is never run again; only the result already on disk is used.
+  const timestamp = now.toISOString();
+  return withTransaction(database, (connection) => {
+    const lease = new Date(now.getTime() + RUNNING_TRANSLATION_TIMEOUT_MS).toISOString();
+    const job = connection.prepare(`
+      UPDATE jobs SET status = 'leased', lease_owner = 'recovery', lease_expires_at = ?,
+        heartbeat_at = ?, error_message = NULL, finished_at = NULL
+      WHERE id = ? AND type = 'translation' AND status = 'failed'
+    `).run(lease, timestamp, jobId);
+    if (job.changes !== 1) throw new Error("translation job cannot be recovered");
+    const artifact = connection.prepare(`
+      UPDATE artifacts SET status = 'pending', updated_at = ?
+      WHERE id = (SELECT artifact_id FROM jobs WHERE id = ?) AND status = 'failed'
+    `).run(timestamp, jobId);
+    if (artifact.changes !== 1) throw new Error("translation artifact cannot be recovered");
+    return storedState(connection.prepare(`${SELECT_STATE} WHERE j.id = ?`).get(jobId));
+  });
 }
 
 export function startDatabaseTranslation(database, jobId, leaseOwner, leaseExpiresAt, now = new Date()) {

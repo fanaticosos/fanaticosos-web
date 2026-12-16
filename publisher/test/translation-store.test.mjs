@@ -67,7 +67,57 @@ test("translation timeout starts at the lease rather than queue admission", asyn
     const running = await store.read(draft.articleId);
     assert.equal(running.status, "running");
     assert.equal(running.startedAt, "2026-09-09T03:00:00.000Z");
+    // The publisher's deadline sits beyond the unit's RuntimeMaxSec of 120min, so
+    // it never declares a translation dead while systemd is still responsible.
     await store.reconcile({ now: new Date("2026-09-09T04:03:00Z") });
+    assert.equal((await store.read(draft.articleId)).status, "running",
+      "the publisher must not give up before the worker ceiling");
+    await store.reconcile({ now: new Date("2026-09-09T05:03:00Z") });
     assert.equal((await store.read(draft.articleId)).status, "failed");
+  } finally { closeDatabase(database); }
+});
+
+test("a valid late result completes a translation the publisher already failed", async () => {
+  // 2026-12-15: a worker kept generating past the publisher's deadline, was
+  // marked failed, and then wrote a valid result nothing would accept. The owner
+  // must never pay for that generation twice, and Qwen is never run again here.
+  const root = await mkdtemp(join(tmpdir(), "translation-late-result-test-"));
+  const queueRoot = join(root, "queue"); const jobsRoot = join(root, "jobs"); const artifactsRoot = join(root, "artifacts");
+  await mkdir(jobsRoot); const database = await openDatabase(join(root, "publisher.sqlite"));
+  try {
+    const draft = createDatabaseDraft(database, owner);
+    const store = databaseTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot });
+    const queued = await store.queue({ draft });
+    await rename(join(queueRoot, queued.jobId), join(jobsRoot, queued.jobId));
+    await store.reconcile({ now: new Date("2026-09-09T00:00:00Z") });
+    await store.reconcile({ now: new Date("2026-09-09T06:00:00Z") });
+    assert.equal((await store.read(draft.articleId)).status, "failed");
+
+    const request = JSON.parse(await readFile(join(jobsRoot, queued.jobId, "request.json"), "utf8"));
+    const segments = request.segments.map(({ id, text }) => ({ id, translation: `EN:${text}` }));
+
+    // A result for another revision is stale and must never be revived.
+    await writeFile(join(jobsRoot, queued.jobId, "result.json"), JSON.stringify({
+      sourceRevision: "0000000000000000000000000000000000000000000000000000000000000000",
+      segments, engine: "qwen", model: "test", generatedAt: "2026-09-09T05:00:00.000Z",
+    }));
+    await store.reconcile({ now: new Date("2026-09-09T06:10:00Z") });
+    assert.equal((await store.read(draft.articleId)).status, "failed",
+      "a result for another revision must not be accepted");
+
+    await writeFile(join(jobsRoot, queued.jobId, "result.json"), JSON.stringify({
+      sourceRevision: queued.sourceRevision,
+      segments, engine: "qwen", model: "test", generatedAt: "2026-09-09T05:00:00.000Z",
+    }));
+    let completedCount = 0;
+    await store.reconcile({ onComplete: () => { completedCount += 1; }, now: new Date("2026-09-09T06:20:00Z") });
+    const recovered = await store.read(draft.articleId);
+    assert.equal(recovered.status, "completed");
+    assert.equal(recovered.jobId, queued.jobId, "the same job is recovered, not a new one");
+    assert.equal(completedCount, 1, "completion must fire exactly once");
+    assert.equal((await readFile(recovered.artifact.path, "utf8")).includes("EN:Título"), true);
+
+    await store.reconcile({ onComplete: () => { completedCount += 1; }, now: new Date("2026-09-09T06:30:00Z") });
+    assert.equal(completedCount, 1, "a recovered translation must not be completed twice");
   } finally { closeDatabase(database); }
 });
