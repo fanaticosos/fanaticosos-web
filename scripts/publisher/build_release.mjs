@@ -6,7 +6,7 @@ import { cp, lstat, mkdir, readFile, readdir, realpath, rename, stat, symlink, w
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { serializeArticlePair } from "../../publisher/lib/release.mjs";
+import { articleProseDigest, serializeArticlePair } from "../../publisher/lib/release.mjs";
 import { closeDatabase, openDatabase } from "../../publisher/lib/database.mjs";
 import { readDatabaseDraft } from "../../publisher/lib/database-drafts.mjs";
 import { readDatabaseTranslationState } from "../../publisher/lib/database-translations.mjs";
@@ -205,6 +205,7 @@ async function main() {
     publishedAt: request.publishedAt, timezone: settings.timezone, commit: request.sourceCommit,
     routes: { es: `/blog/${slugs.es}/`, en: `/en/blog/${slugs.en}/` },
     assets: copiedAssets,
+    prose: articleProseDigest({ draft, translation }),
     application: {
       functionsSha256, nflLogoCount: logoFiles.length,
       requiredPaths: ["/", "/blog/", "/participa/", "/admin/invitados/", "/assets/nfl-logos/chi.png", "/api/participa/config"],
