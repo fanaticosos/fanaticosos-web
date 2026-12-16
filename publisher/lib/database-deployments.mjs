@@ -91,6 +91,14 @@ export function readDatabaseDeploymentState(database, articleId) {
   return state(row);
 }
 
+// The live site is whatever the last *published* deployment carried. A later
+// attempt that was queued, is running, or failed does not change what readers
+// see, so it must not be mistaken for the published state.
+export function readDatabasePublishedState(database, articleId) {
+  return state(database.prepare(`${SELECT_DEPLOYMENT} WHERE r.article_id = ? AND d.status = 'published'
+    ORDER BY d.published_at DESC, d.id DESC LIMIT 1`).get(articleId));
+}
+
 export function listActiveDatabaseDeployments(database) {
   return database.prepare(`${SELECT_DEPLOYMENT} WHERE d.status IN ('queued','uploading','verifying') ORDER BY d.created_at`).all().map(state);
 }

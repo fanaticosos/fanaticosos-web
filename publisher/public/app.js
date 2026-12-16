@@ -1,11 +1,15 @@
 import { generateSeoPreview } from "/seo.js";
-import { audioActionLabel, canStartTranslation, deploymentStateForRevision } from "/workflow-state.js";
+import { audioActionLabel, canStartTranslation, deploymentStateForRevision, publicationTruth, publicationTruthMessage } from "/workflow-state.js";
 import { narrationScriptFromMarkdown } from "/narration-from-markdown.js";
 
 const form = document.querySelector("#article-form");
 const list = document.querySelector("#draft-list");
 const message = document.querySelector("#message");
 const saveState = document.querySelector("#save-state");
+const publicationTruthBar = document.querySelector("#publication-truth");
+const truthSaved = document.querySelector("#truth-saved");
+const truthPublished = document.querySelector("#truth-published");
+const truthNote = document.querySelector("#truth-note");
 const pageTitle = document.querySelector("#page-title");
 const articleTitle = document.querySelector("#article-title");
 let current = null;
@@ -64,6 +68,25 @@ let releaseTimer = null;
 let previewRequestedArticleId = null;
 let audiogramTimer = null;
 let deploymentTimer = null;
+// Tied to the article it came from: switching articles must never leave the
+// previous one's published revision on screen.
+let latestPublished = { articleId: null, state: null };
+
+// Saved revision against the revision the public site is actually serving.
+// Shown on every screen of the article, because a mismatch here is invisible
+// otherwise and silently ships an old page.
+function renderPublicationTruth() {
+  const published = latestPublished.articleId === current?.articleId ? latestPublished.state : null;
+  const truth = publicationTruth({ draft: current, published });
+  if (truth.state === "no-draft") { publicationTruthBar.hidden = true; return; }
+  publicationTruthBar.hidden = false;
+  publicationTruthBar.dataset.state = truth.state;
+  truthSaved.textContent = `Guardado · revisión ${truth.savedRevision}`;
+  truthPublished.textContent = truth.publishedRevision
+    ? `Publicado · revisión ${truth.publishedRevision}`
+    : "Sin publicar";
+  truthNote.textContent = publicationTruthMessage(truth);
+}
 let markdownPreviewTimer = null;
 let hasUnsavedChanges = false;
 let translationNeedsConfirmation = false;
@@ -315,6 +338,7 @@ function setFields(draft) {
   removeImage.hidden = !draft?.featuredImage?.path;
   pageTitle.textContent = draft?.title || "Nuevo artículo";
   saveState.textContent = draft ? `Guardado · revisión ${draft.revision}` : "Sin guardar";
+  renderPublicationTruth();
   generateEnglish.disabled = !canStartTranslation({ draft });
   translationNeedsConfirmation = false;
   translationSourceChangedSinceReview = false;
@@ -1016,8 +1040,11 @@ async function pollDeployment() {
   if (!current) return null;
   const articleId = current.articleId;
   try {
-    const { deployment } = await request(`/api/drafts/${articleId}/publish`);
-    if (current?.articleId !== articleId || !deployment) return null;
+    const { deployment, published } = await request(`/api/drafts/${articleId}/publish`);
+    if (current?.articleId !== articleId) return null;
+    latestPublished = { articleId, state: published ?? null };
+    renderPublicationTruth();
+    if (!deployment) return null;
     const deploymentState = deploymentStateForRevision(deployment, current.revision);
     if (deploymentState === "outdated") return "outdated";
     if (deploymentState === "published") {
