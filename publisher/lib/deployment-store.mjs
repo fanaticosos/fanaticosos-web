@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { completeDatabaseDeployment, failDatabaseDeployment, listActiveDatabaseDeployments, queueDatabaseDeployment, readDatabaseDeploymentState, startDatabaseDeployment } from "./database-deployments.mjs";
+import { completeDatabaseDeployment, failDatabaseDeployment, listActiveDatabaseDeployments, queueDatabaseDeployment, readDatabaseDeploymentState, readDatabasePublishedState, startDatabaseDeployment } from "./database-deployments.mjs";
 import { queueDeployment, readDeploymentState, reconcileDeployment } from "./deployment-jobs.mjs";
 import { RUNNING_DEPLOYMENT_TIMEOUT_MS } from "./deployment-timeouts.mjs";
 
@@ -15,6 +15,15 @@ export function filesystemDeploymentStore({ queueRoot, statesRoot, releasesRoot 
     read: (articleId) => readDeploymentState(statesRoot, articleId),
     reconcile: async (articleId) => {
       const value = await readDeploymentState(statesRoot, articleId); return reconcileDeployment({ state: value, statesRoot, releasesRoot });
+    },
+    // This store keeps one state file per article and overwrites it, so it can
+    // only answer when the newest attempt is itself the published one. It
+    // reports nothing rather than guessing.
+    published: async (articleId) => {
+      try {
+        const value = await readDeploymentState(statesRoot, articleId);
+        return value.status === "completed" ? value : null;
+      } catch (error) { if (error.code === "ENOENT") return null; throw error; }
     },
   };
 }
@@ -41,6 +50,7 @@ export function databaseDeploymentStore({ database, queueRoot, releasesRoot }) {
       return state;
     },
     read: async (articleId) => readDatabaseDeploymentState(database, articleId),
+    published: async (articleId) => readDatabasePublishedState(database, articleId),
     async reconcile(articleId, now = new Date()) {
       const active = listActiveDatabaseDeployments(database).find((value) => value.articleId === articleId);
       if (!active) return readDatabaseDeploymentState(database, articleId);

@@ -7,6 +7,29 @@ export function deploymentStateForRevision(deployment, revision) {
   return "unknown";
 }
 
+// What the public site shows against what the editor holds. A file's existence
+// never proves a workflow step completed, and neither does a deployment that
+// was merely attempted: only a published one changes what readers see.
+export function publicationTruth({ draft, published }) {
+  if (!draft) return { state: "no-draft", savedRevision: null, publishedRevision: null };
+  const savedRevision = draft.revision;
+  if (!published || published.status !== "completed" || !published.draftRevision) {
+    return { state: "never-published", savedRevision, publishedRevision: null };
+  }
+  const publishedRevision = published.draftRevision;
+  if (publishedRevision === savedRevision) return { state: "current", savedRevision, publishedRevision };
+  if (publishedRevision < savedRevision) return { state: "behind", savedRevision, publishedRevision };
+  return { state: "ahead", savedRevision, publishedRevision };
+}
+
+export function publicationTruthMessage(truth) {
+  if (truth.state === "behind") return `La web muestra la revisión ${truth.publishedRevision}; tú tienes guardada la ${truth.savedRevision}.`;
+  if (truth.state === "ahead") return `La web muestra la revisión ${truth.publishedRevision}, posterior a la ${truth.savedRevision} que tienes abierta.`;
+  if (truth.state === "never-published") return "Todavía no se ha publicado ninguna revisión de este artículo.";
+  if (truth.state === "current") return "La web muestra exactamente lo que tienes guardado.";
+  return "";
+}
+
 export function canStartTranslation({ draft, translation, unsavedChanges = false }) {
   return Boolean(draft) && !unsavedChanges && !translation;
 }

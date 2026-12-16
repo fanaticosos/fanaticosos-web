@@ -655,7 +655,9 @@ export function createPublisherServer({
       }
       if (publishMatch && request.method === "GET") {
         const state = await readOptionalState(() => deploymentStore.read(publishMatch[1]));
-        return json(response, 200, { deployment: state ? await deploymentStore.reconcile(publishMatch[1]) : null });
+        const deployment = state ? await deploymentStore.reconcile(publishMatch[1]) : null;
+        const published = await readOptionalState(() => deploymentStore.published(publishMatch[1]));
+        return json(response, 200, { deployment, published });
       }
       const uploadMatch = /^\/uploads\/([^/]+)$/.exec(url.pathname);
       if (uploadMatch && request.method === "GET") {
