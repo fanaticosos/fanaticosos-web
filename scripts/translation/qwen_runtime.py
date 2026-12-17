@@ -79,6 +79,7 @@ class QwenServer:
         log_path: Path | None = None,
         ready_timeout: float = READY_TIMEOUT_SECONDS,
         request_timeout: float | None = REQUEST_TIMEOUT_SECONDS,
+        extra_args: tuple[str, ...] = (),
     ) -> None:
         self.server_binary = Path(server_binary)
         self.model_file = Path(model_file)
@@ -87,6 +88,9 @@ class QwenServer:
         self.log_path = Path(log_path) if log_path is not None else None
         self.ready_timeout = ready_timeout
         self.request_timeout = request_timeout
+        # Extra llama-server flags, such as --numa distribute. Production
+        # passes none; the benchmark uses this to measure what they are worth.
+        self.extra_args = tuple(extra_args)
         self.port: int | None = None
         self.process: subprocess.Popen[bytes] | None = None
         self.calls = 0
@@ -104,6 +108,7 @@ class QwenServer:
             "-c", str(self.context),
             "--host", HOST,
             "--port", str(self.port),
+            *self.extra_args,
         ]
         if self.log_path is not None:
             self._log_handle = self.log_path.open("wb")
