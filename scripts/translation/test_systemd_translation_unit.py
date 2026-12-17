@@ -77,7 +77,14 @@ class TranslationSystemdUnitTests(unittest.TestCase):
         self.assertIn("%i/failed-output.json", command)
         self.assertIn("--context 16384", command)
         self.assertIn("--output-tokens 6144", command)
-        self.assertIn("--max-batch-characters 20000", command)
+        # Measured 2026-12-17 on the real article: one batch of 20000 ran the
+        # whole thing in a single call at 2.44 tok/s and took 36m57s; four
+        # batches of 5000 held every context under ~3400 tokens, generated at
+        # 4.76 tok/s and took 20m25s, for 803 extra prompt tokens.
+        self.assertIn("--max-batch-characters 5000", command)
+        # Placement is measured too: distribute was worth ~12 percent across
+        # three runs per configuration, with no overlap between the groups.
+        self.assertIn("--numa distribute", command)
 
 
 if __name__ == "__main__":

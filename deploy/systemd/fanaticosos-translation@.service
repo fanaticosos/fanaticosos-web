@@ -32,7 +32,7 @@ ExecStart=/usr/bin/python3 /opt/fanaticosos-blog/repository/scripts/translation/
   --numa distribute \
   --context 16384 \
   --output-tokens 6144 \
-  --max-batch-characters 20000
+  --max-batch-characters 5000
 
 Restart=no
 RuntimeMaxSec=120min
