@@ -843,8 +843,8 @@ command_translation_benchmark_status() {
     local file
     for file in "$translation_benchmark_root"/*.json; do
       [[ -e "$file" ]] || { echo "No benchmark results yet."; break; }
-      run_as_service grep -E '"(label|threads|numa|evalTokensPerSecond|wallSeconds)"' "$file"
-      echo "---"
+      echo "--- $(basename "$file")"
+      run_as_service grep -vE '"(sample|stderrTail)"' "$file"
     done
   fi
   pgrep -af 'benchmark_qwen.py|llama-cli' || true
