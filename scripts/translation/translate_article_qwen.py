@@ -462,6 +462,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--failure-output", type=Path)
     parser.add_argument("--threads", type=int, default=12)
+    # Measured on papabear 2026-12-17 over three runs each, 12 threads:
+    # without --numa 5.41 / 5.76 / 5.84 tok/s, with distribute 6.33 / 6.47 /
+    # 6.22. The ranges do not overlap. Two NUMA sockets and 5G of weights read
+    # per token make placement worth more than the thread count.
+    parser.add_argument("--numa", choices=["distribute", "isolate"], default=None)
     parser.add_argument("--context", type=int, default=16_384)
     parser.add_argument("--output-tokens", type=int, default=6_144)
     parser.add_argument("--max-batch-characters", type=int, default=20_000)
@@ -491,6 +496,7 @@ def main() -> None:
             threads=args.threads,
             context=args.context,
             log_path=args.server_log,
+            extra_args=("--numa", args.numa) if args.numa else (),
         ) as server:
             print(f"Model loaded once for this job from {args.model_file}", flush=True)
 
