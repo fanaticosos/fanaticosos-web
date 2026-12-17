@@ -75,7 +75,7 @@ readonly kokoro_model="$data_root/models/kokoro-82m/f3ff3571791e39611d31c381e3a4
 readonly kokoro_benchmark="$repository/benchmarks/tts/es-en.json"
 readonly kokoro_runner="$repository/scripts/tts/benchmark_kokoro.py"
 readonly kokoro_output="$data_root/work/tts-benchmark-kokoro-v2"
-readonly translation_benchmark_runner="$repository/scripts/translation/benchmark_qwen.py"
+readonly translation_benchmark_runner="$repository/scripts/translation/benchmark_runtime_qwen.py"
 readonly translation_benchmark_root="$data_root/work/translation-benchmark"
 readonly llama_cli="$data_root/tools/llama.cpp-b10195/llama-b10195/llama-cli"
 readonly qwen_model="$data_root/models/qwen3-8b-gguf/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf"
@@ -847,7 +847,7 @@ command_translation_benchmark_status() {
       run_as_service grep -vE '"(sample|stderrTail)"' "$file"
     done
   fi
-  pgrep -af 'benchmark_qwen.py|llama-cli' || true
+  pgrep -af 'benchmark_runtime_qwen.py|llama-cli|llama-server' || true
 }
 
 command_kokoro_benchmark_status() {
