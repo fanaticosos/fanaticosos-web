@@ -79,6 +79,7 @@ readonly translation_benchmark_runner="$repository/scripts/translation/benchmark
 readonly translation_benchmark_root="$data_root/work/translation-benchmark"
 readonly llama_cli="$data_root/tools/llama.cpp-b10195/llama-b10195/llama-cli"
 readonly qwen_model="$data_root/models/qwen3-8b-gguf/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf"
+readonly translation_batching_root="$data_root/work/translation-batching"
 readonly kokoro_pronunciations="$repository/config/tts/pronunciations.json"
 readonly spacy_model_manifest="$repository/config/tts/spacy-english-model.json"
 readonly spanglish_diagnostic="$data_root/work/tts-spanglish-diagnostic-v1"
@@ -125,6 +126,8 @@ Commands:
   kokoro-benchmark-status
   run-translation-benchmark EXPECTED_COMMIT LABEL THREADS [NUMA]
   translation-benchmark-status
+  run-translation-batching EXPECTED_COMMIT SOURCE_JOB_ID LABEL MAX_BATCH_CHARACTERS
+  translation-batching-status
   install-kokoro-english-model EXPECTED_COMMIT
   export-kokoro-samples EXPECTED_COMMIT
   verify-tts-template EXPECTED_COMMIT
@@ -834,6 +837,93 @@ command_run_translation_benchmark() {
 
   [[ -f "$output" ]] || stop "Translation benchmark produced no result."
   echo "PASS: Translation benchmark completed: $label"
+}
+
+# Generation slows as the context grows: the 2026-12-17 measurement took a
+# whole article in one call, 6955 prompt tokens plus 4818 generated, and
+# averaged 2.44 tok/s against 6.3 tok/s at a near-empty context. Smaller
+# batches mean shorter contexts. Whether that wins, once the system prefix is
+# re-sent per batch, is a measurement, not an opinion. This runs the real
+# translator against an existing request without touching the production unit.
+command_run_translation_batching() {
+  local expected="$1"
+  local source_job="$2"
+  local label="$3"
+  local batch_characters="$4"
+  local source_request
+  local work
+  local unit="fanaticosos-translation-batching.service"
+
+  require_repository_commit "$expected"
+  validate_job_id "$source_job"
+  [[ "$label" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || stop "Label must be lowercase letters, digits and dashes."
+  [[ "$batch_characters" =~ ^[1-9][0-9]{2,5}$ ]] || stop "Batch characters must be between 100 and 999999."
+  source_request="$jobs_root/$source_job/request.json"
+  [[ -f "$source_request" ]] || stop "Source request is missing: $source_request"
+  [[ -x "$llama_cli" ]] || stop "llama-cli is missing."
+  [[ -f "$qwen_model" ]] || stop "Qwen model file is missing."
+  ! pgrep -f 'translate_article_qwen.py|llama-cli|llama-server' >/dev/null || \
+    stop "A translation process is already running; the measurement would be meaningless."
+
+  install -d -o "$service_account" -g "$service_account" -m 0700 "$translation_batching_root"
+  work="$translation_batching_root/$label"
+  [[ ! -e "$work" ]] || stop "Batching run already exists: $label"
+  install -d -o "$service_account" -g "$service_account" -m 0700 "$work"
+
+  systemd-run \
+    --quiet \
+    --wait \
+    --collect \
+    --service-type=exec \
+    --unit="$unit" \
+    --property="User=$service_account" \
+    --property="Group=$service_account" \
+    --property="WorkingDirectory=$repository" \
+    --property="Environment=HOME=$data_root" \
+    --property="Environment=PYTHONDONTWRITEBYTECODE=1" \
+    --property="Environment=NO_COLOR=1" \
+    --property="Environment=OMP_NUM_THREADS=12" \
+    --property="RuntimeMaxSec=120min" \
+    --property="MemoryMax=16G" \
+    --property="MemorySwapMax=1G" \
+    --property="KillMode=control-group" \
+    --property="NoNewPrivileges=yes" \
+    --property="PrivateTmp=yes" \
+    --property="PrivateNetwork=yes" \
+    --property="ProtectSystem=strict" \
+    --property="ReadWritePaths=$work" \
+    /usr/bin/python3 "$repository/scripts/translation/translate_article_qwen.py" \
+      --request "$source_request" \
+      --glossary "$repository/config/translation/glossary.json" \
+      --llama-cli "$llama_cli" \
+      --model-file "$qwen_model" \
+      --model-revision 7c41481f57cb95916b40956ab2f0b139b296d974 \
+      --runtime-version b10195-47f686f53 \
+      --configuration-version 10 \
+      --output "$work/result.json" \
+      --failure-output "$work/failed-output.json" \
+      --server-log "$work/llama-server.log" \
+      --threads 12 \
+      --numa distribute \
+      --context 16384 \
+      --output-tokens 6144 \
+      --max-batch-characters "$batch_characters"
+
+  echo "PASS: Batching run completed: $label (max-batch-characters=$batch_characters)"
+}
+
+command_translation_batching_status() {
+  if [[ ! -d "$translation_batching_root" ]]; then
+    echo "Translation batching output: ABSENT"
+  else
+    local directory
+    for directory in "$translation_batching_root"/*/; do
+      [[ -e "$directory" ]] || { echo "No batching runs yet."; break; }
+      echo "--- $(basename "$directory")"
+      run_as_service find "$directory" -maxdepth 1 -type f -printf '%s bytes %f\n' | sort
+    done
+  fi
+  pgrep -af 'translate_article_qwen.py|llama-server' || true
 }
 
 command_translation_benchmark_status() {
@@ -2427,6 +2517,14 @@ case "$command" in
   run-translation-benchmark)
     [[ $# == 3 || $# == 4 ]] || stop "run-translation-benchmark requires EXPECTED_COMMIT LABEL THREADS [NUMA]."
     command_run_translation_benchmark "$1" "$2" "$3" "${4:-}"
+    ;;
+  run-translation-batching)
+    [[ $# == 4 ]] || stop "run-translation-batching requires EXPECTED_COMMIT SOURCE_JOB_ID LABEL MAX_BATCH_CHARACTERS."
+    command_run_translation_batching "$1" "$2" "$3" "$4"
+    ;;
+  translation-batching-status)
+    [[ $# == 0 ]] || stop "translation-batching-status takes no arguments."
+    command_translation_batching_status
     ;;
   translation-benchmark-status)
     [[ $# == 0 ]] || stop "translation-benchmark-status takes no arguments."
