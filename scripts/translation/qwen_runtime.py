@@ -94,6 +94,7 @@ class QwenServer:
         self.port: int | None = None
         self.process: subprocess.Popen[bytes] | None = None
         self.calls = 0
+        self.last_timings: dict = {}
         self._log_handle = None
 
     # -- lifecycle ---------------------------------------------------------
@@ -229,9 +230,26 @@ class QwenServer:
         content = body.get("content")
         if not isinstance(content, str) or not content.strip():
             raise RuntimeError(f"{SERVER_NAME} returned an empty completion")
+
+        # Why a call took what it took. Without the token counts and the stop
+        # reason, a 90-minute job is a single opaque number: generation,
+        # prompt evaluation and a model padding to the token cap all look the
+        # same from outside. "generated 6144/6144 stop=limit" repeated across
+        # a job says the stop sequences are not firing; "generated 480/6144
+        # stop=word" says they are and the time is going somewhere else.
+        timings = body.get("timings") or {}
+        self.last_timings = timings
+        stop_reason = body.get("stop_type") or ("limit" if body.get("stopped_limit") else "unknown")
+        prompt_n = timings.get("prompt_n")
+        predicted_n = timings.get("predicted_n")
+        prompt_rate = timings.get("prompt_per_second") or 0.0
+        predicted_rate = timings.get("predicted_per_second") or 0.0
         print(
-            f"Model call {self.calls}: {time.perf_counter() - started:.1f}s, "
-            f"{len(content)} characters",
+            f"Model call {self.calls}: {time.perf_counter() - started:.1f}s"
+            f" | prompt {prompt_n} tok @ {prompt_rate:.1f}/s"
+            f" | generated {predicted_n}/{output_tokens} tok @ {predicted_rate:.2f}/s"
+            f" | stop={stop_reason}"
+            f" | {len(content)} characters",
             flush=True,
         )
         return content

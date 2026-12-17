@@ -27,6 +27,7 @@ ExecStart=/usr/bin/python3 /opt/fanaticosos-blog/repository/scripts/translation/
   --configuration-version 10 \
   --output /opt/fanaticosos-blog/jobs/%i/result.json \
   --failure-output /opt/fanaticosos-blog/jobs/%i/failed-output.json \
+  --server-log /opt/fanaticosos-blog/jobs/%i/llama-server.log \
   --threads 12 \
   --numa distribute \
   --context 16384 \
