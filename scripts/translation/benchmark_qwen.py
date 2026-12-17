@@ -1,151 +1,382 @@
 #!/usr/bin/env python3
-"""Measure Qwen generation speed under one thread and NUMA configuration.
+"""Run the Fanaticosos NFL translation benchmark with local Qwen GGUF."""
 
-The translation unit asks for 12 threads on a host with 6 physical cores
-across 2 NUMA sockets, with no --numa flag. None of that was chosen from a
-measurement, and a 90-minute job is long enough that guessing is expensive.
-
-This drives llama-server, the same runtime production uses, and reads
-llama.cpp's own timings from the /completion response rather than inferring
-a rate from wall time. One run measures one configuration; the caller runs
-it once per variant and compares.
-
-An earlier version of this script drove llama-cli through a pipe that Python
-buffered in memory. The generation did not stop where it was told and the
-buffer grew until the OOM killer took it at 16 GB. Hence: the server, a
-bounded request, and output on disk rather than in a pipe.
-"""
+from __future__ import annotations
 
 import argparse
 import json
 import os
-import sys
+import platform
+import re
+import resource
+import subprocess
+import tempfile
 import time
-import urllib.error
-import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from qwen_runtime import QwenServer, resolve_server  # noqa: E402
-
-# A real paragraph from the acceptance fixture: the prose the model actually
-# has to translate, not a synthetic prompt.
-PROMPT = (
-    "Traduce al inglés, conservando el formato Markdown y los nombres propios:\n\n"
-    "Los Bears salieron del Hard Rock Stadium con otra victoria, la octava "
-    "consecutiva, y mantuvieron su paso perfecto de 10-0 contra rivales ajenos "
-    "a la NFC Norte. El resultado colocó a Chicago con marca de 11-2 y lo "
-    "mantuvo dentro de la pelea por el primer puesto de la Conferencia Nacional.\n"
+from benchmark_opus import (
+    atomic_write_json,
+    expected_protected_tokens,
+    glossary_failures,
+    preservation_failures,
+    read_json,
+    validate_inputs,
 )
 
 
-def measure(port: int, output_tokens: int, timeout: float) -> dict:
-    """One bounded completion, returning llama.cpp's own timing block."""
-    payload = json.dumps({
-        "prompt": PROMPT,
-        "n_predict": output_tokens,
-        "temperature": 0,
-        "top_k": 1,
-        "seed": 0,
-        # No stop sequences: the point is to generate exactly output_tokens,
-        # so the rate is not distorted by an early finish.
-        "stop": [],
-        "cache_prompt": False,
-        "stream": False,
-        "timings_per_token": False,
-    }).encode("utf-8")
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{port}/completion",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
+def build_prompt(benchmark: dict[str, Any], glossary: dict[str, Any]) -> str:
+    mappings = "\n".join(
+        f"- {term['source']} = {term['target']}" for term in glossary["terms"]
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--llama-cli", required=True, help="Used to locate llama-server beside it.")
-    parser.add_argument("--llama-server", default=None)
-    parser.add_argument("--model-file", required=True)
-    parser.add_argument("--threads", type=int, required=True)
-    parser.add_argument("--numa", choices=["distribute", "isolate"], default=None)
-    parser.add_argument("--output-tokens", type=int, default=128)
-    parser.add_argument("--context", type=int, default=2048)
-    parser.add_argument("--label", required=True)
-    parser.add_argument("--output", required=True)
-    arguments = parser.parse_args()
-
-    output_path = Path(arguments.output)
-    if output_path.exists():
-        print(f"STOP: benchmark output already exists: {output_path}", file=sys.stderr)
-        return 1
-    model_file = Path(arguments.model_file)
-    if not model_file.is_file():
-        print(f"STOP: model file is missing: {model_file}", file=sys.stderr)
-        return 1
-
-    server_binary = resolve_server(
-        Path(arguments.llama_cli),
-        Path(arguments.llama_server) if arguments.llama_server else None,
+    protected = ", ".join(glossary["protectedNames"])
+    cases = json.dumps(
+        [{"id": item["id"], "source": item["source"]} for item in benchmark["cases"]],
+        ensure_ascii=False,
+        indent=2,
     )
-    extra_args = ("--numa", arguments.numa) if arguments.numa else ()
+    return f"""<|im_start|>system
+You are the English copy editor for Fanaticosos, an NFL and Chicago Bears sports publication.
+Translate Spanish sports journalism into natural American English suitable for publication.
+Do not add, omit, summarize, explain, or alter facts.
+Preserve names, teams, scores, numbers, statistics, and quotations exactly.
+Use the terminology mappings as editorial guidance, inflecting grammar naturally when needed.
+Protected names: {protected}
 
-    record: dict = {
-        "schemaVersion": 1,
-        "label": arguments.label,
-        "threads": arguments.threads,
-        "numa": arguments.numa or "none",
-        "outputTokens": arguments.output_tokens,
-        "context": arguments.context,
-    }
+Terminology mappings:
+{mappings}
 
-    # Match the thread count under test rather than inheriting the unit's 12.
-    os.environ["OMP_NUM_THREADS"] = str(arguments.threads)
+Return only one valid JSON array.
+Every array item must contain exactly two string fields named `id` and `translation`.
+Return one entry for every input id, in the original order. Do not use Markdown fences.
+<|im_end|>
+<|im_start|>user
+Translate these cases from Spanish to English:
+{cases}
+/no_think
+<|im_end|>
+<|im_start|>assistant
+"""
 
-    started = time.monotonic()
+
+def extract_translations(raw_output: str, expected_ids: list[str]) -> dict[str, str]:
+    text = raw_output.strip()
+    if "<think>" in text and "</think>" in text:
+        text = text.split("</think>", 1)[1].strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+
+    if "Assistant:" in text:
+        text = text.rsplit("Assistant:", 1)[1].strip()
+
+    # Qwen occasionally emits JavaScript-style escaped apostrophes inside
+    # otherwise valid JSON strings (for example, `Johnson\'s`). JSON does not
+    # define that escape; an apostrophe needs no escaping in a double-quoted
+    # string. Normalize this one invalid model escape before decoding.
+    text = text.replace("\\'", "'")
+
+    # Local-model output can also contain literal newlines inside quoted
+    # Markdown strings. Python's non-strict decoder accepts those control
+    # characters while all schema, id, order, and content validation below
+    # remains enforced.
+    decoder = json.JSONDecoder(strict=False)
+    candidates: list[dict[str, Any]] = []
     try:
-        with QwenServer(
-            server_binary,
-            model_file,
-            threads=arguments.threads,
-            context=arguments.context,
-            log_path=output_path.with_suffix(".server.log"),
-            extra_args=extra_args,
-        ) as server:
-            record["modelLoadSeconds"] = round(time.monotonic() - started, 2)
-            # Generous ceiling: the unit's RuntimeMaxSec is the real bound.
-            body = measure(server.port, arguments.output_tokens, timeout=1800)
-    except Exception as error:  # noqa: BLE001 - the record must survive any failure
-        record["error"] = f"{type(error).__name__}: {error}"
-        record["wallSeconds"] = round(time.monotonic() - started, 2)
-        output_path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        print(f"STOP: {record['error']}; see {output_path}", file=sys.stderr)
-        return 1
+        direct, _ = decoder.raw_decode(text)
+    except json.JSONDecodeError:
+        direct = None
+    if isinstance(direct, list):
+        candidates.append({"translations": direct})
+    elif isinstance(direct, dict) and isinstance(direct.get("translations"), list):
+        candidates.append(direct)
 
-    timings = body.get("timings", {})
-    record.update({
-        "wallSeconds": round(time.monotonic() - started, 2),
-        "promptTokens": timings.get("prompt_n"),
-        "promptTokensPerSecond": timings.get("prompt_per_second"),
-        "predictedTokens": timings.get("predicted_n"),
-        "predictedTokensPerSecond": timings.get("predicted_per_second"),
-        "stopReason": body.get("stop_type") or body.get("stopped_limit"),
-        "sample": (body.get("content") or "")[:400],
-    })
-    output_path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # Long local-model responses occasionally reach the token limit after
+    # closing the translations array but before the wrapper's final `}`.
+    # The array is still complete and safe to validate against every expected
+    # id, so recover it instead of throwing away a finished translation.
+    translations_marker = re.search(r'"translations"\s*:\s*', text)
+    if translations_marker is not None:
+        array_start = text.find("[", translations_marker.end())
+        if array_start >= 0:
+            try:
+                decoded_array, _ = decoder.raw_decode(text[array_start:])
+            except json.JSONDecodeError:
+                decoded_array = None
+            if isinstance(decoded_array, list):
+                candidates.append({"translations": decoded_array})
 
-    rate = record["predictedTokensPerSecond"]
-    if not rate:
-        print(f"STOP: no generation timing was reported; see {output_path}", file=sys.stderr)
-        return 1
-    print(
-        f"PASS: {arguments.label} threads={arguments.threads} numa={record['numa']} "
-        f"generacion={rate:.2f} tok/s carga={record['modelLoadSeconds']}s total={record['wallSeconds']}s"
+    # Some model builds prefix a complete bare array with commentary or
+    # thinking text. Scan for decodable arrays just as we scan for wrapped
+    # objects below; the expected-id validation later prevents an unrelated
+    # array from being accepted.
+    position = 0
+    while True:
+        start = text.find("[", position)
+        if start < 0:
+            break
+        try:
+            decoded, consumed = decoder.raw_decode(text[start:])
+        except json.JSONDecodeError:
+            position = start + 1
+            continue
+        if isinstance(decoded, list):
+            candidates.append({"translations": decoded})
+        position = start + max(consumed, 1)
+
+    position = 0
+    while True:
+        start = text.find("{", position)
+        if start < 0:
+            break
+        try:
+            decoded, consumed = decoder.raw_decode(text[start:])
+        except json.JSONDecodeError:
+            position = start + 1
+            continue
+        if isinstance(decoded, dict) and isinstance(decoded.get("translations"), list):
+            candidates.append(decoded)
+        position = start + max(consumed, 1)
+
+    if not candidates:
+        raise ValueError("model output does not contain a translations JSON object")
+    value = candidates[-1]
+    for candidate in reversed(candidates):
+        candidate_entries = candidate.get("translations")
+        candidate_ids = [
+            entry.get("id")
+            for entry in candidate_entries
+            if isinstance(entry, dict)
+        ]
+        if candidate_ids == expected_ids:
+            value = candidate
+            break
+    entries = value.get("translations") if isinstance(value, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError("model output must contain a translations array")
+
+    translations: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("each translation must be an object")
+        case_id = entry.get("id")
+        translation = entry.get("translation")
+        if not isinstance(case_id, str) or case_id in translations:
+            raise ValueError("translation ids must be unique strings")
+        if not isinstance(translation, str) or not translation.strip():
+            raise ValueError(f"{case_id}: translation must be nonempty text")
+        translations[case_id] = translation.strip()
+
+    if list(translations) != expected_ids:
+        raise ValueError(
+            f"translation ids/order mismatch: expected {expected_ids}, got {list(translations)}"
+        )
+    return translations
+
+
+def run_llama(
+    llama_cli: Path,
+    model_file: Path,
+    prompt: str,
+    threads: int,
+    context: int,
+    output_tokens: int,
+) -> tuple[str, str, float]:
+    with tempfile.TemporaryDirectory(prefix="fanaticosos-qwen-") as directory:
+        output_path = Path(directory) / "output.txt"
+        stderr_path = Path(directory) / "stderr.txt"
+        started = time.perf_counter()
+        with stderr_path.open("wb") as stderr_file:
+            completed = subprocess.run(
+                [
+                    str(llama_cli),
+                    "-m",
+                    str(model_file),
+                    "-t",
+                    str(threads),
+                    "-c",
+                    str(context),
+                    "-n",
+                    str(output_tokens),
+                    "--temp",
+                    "0",
+                    "--top-k",
+                    "1",
+                    "--seed",
+                    "0",
+                    "--no-display-prompt",
+                    "--no-warmup",
+                    "--no-conversation",
+                    "--single-turn",
+                    "--simple-io",
+                    "--log-disable",
+                    "--output",
+                    str(output_path),
+                    "-p",
+                    prompt,
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr_file,
+                env={
+                    **os.environ,
+                    "NO_COLOR": "1",
+                    "OMP_NUM_THREADS": str(threads),
+                },
+                check=False,
+            )
+        elapsed = time.perf_counter() - started
+        with stderr_path.open("rb") as stderr_file:
+            stderr_file.seek(0, os.SEEK_END)
+            stderr_size = stderr_file.tell()
+            stderr_file.seek(max(0, stderr_size - 65_536))
+            stderr = stderr_file.read().decode("utf-8", errors="replace")
+        if completed.returncode != 0:
+            raise RuntimeError(
+                f"llama-cli exited {completed.returncode}: {stderr.strip()}"
+            )
+        if not output_path.is_file():
+            raise RuntimeError("llama-cli did not create its explicit output file")
+        output = output_path.read_text(encoding="utf-8")
+        if not output.strip():
+            raise RuntimeError("llama-cli explicit output file is empty")
+        return output, stderr, elapsed
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--benchmark", required=True, type=Path)
+    parser.add_argument("--glossary", required=True, type=Path)
+    parser.add_argument("--llama-cli", required=True, type=Path)
+    parser.add_argument("--model-file", required=True, type=Path)
+    parser.add_argument("--model-revision", required=True)
+    parser.add_argument("--runtime-version", required=True)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--threads", type=int, default=12)
+    parser.add_argument("--context", type=int, default=8192)
+    parser.add_argument("--output-tokens", type=int, default=2048)
+    return parser.parse_args()
+
+
+def main() -> None:
+    os.umask(0o077)
+    args = parse_args()
+    benchmark = read_json(args.benchmark)
+    glossary = read_json(args.glossary)
+    validate_inputs(benchmark, glossary)
+
+    if not args.llama_cli.is_file() or not os.access(args.llama_cli, os.X_OK):
+        raise ValueError("llama-cli must be an executable file")
+    if not args.model_file.is_file():
+        raise ValueError("model file does not exist")
+    if args.output.exists():
+        raise ValueError("output file already exists")
+
+    prompt = build_prompt(benchmark, glossary)
+    expected_ids = [item["id"] for item in benchmark["cases"]]
+
+    first_raw, first_stderr, first_seconds = run_llama(
+        args.llama_cli,
+        args.model_file,
+        prompt,
+        args.threads,
+        args.context,
+        args.output_tokens,
     )
-    return 0
+    first = extract_translations(first_raw, expected_ids)
+
+    second_raw, second_stderr, second_seconds = run_llama(
+        args.llama_cli,
+        args.model_file,
+        prompt,
+        args.threads,
+        args.context,
+        args.output_tokens,
+    )
+    second = extract_translations(second_raw, expected_ids)
+
+    protected_names = glossary["protectedNames"]
+    terms = glossary["terms"]
+    results = []
+    for item in benchmark["cases"]:
+        case_id = item["id"]
+        translation = first[case_id]
+        expected = expected_protected_tokens(
+            item["source"], item["mustPreserve"], protected_names
+        )
+        results.append(
+            {
+                "id": case_id,
+                "category": item["category"],
+                "source": item["source"],
+                "translation": translation,
+                "deterministic": translation == second[case_id],
+                "expectedProtectedTokens": expected,
+                "missingProtectedTokens": preservation_failures(translation, expected),
+                "glossaryFailures": glossary_failures(item["source"], translation, terms),
+                "reviewNotes": item["notes"],
+            }
+        )
+
+    child_usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    output = {
+        "schemaVersion": 1,
+        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "engine": "llama.cpp",
+        "runtimeVersion": args.runtime_version,
+        "model": "Qwen/Qwen3-8B-GGUF",
+        "modelFile": args.model_file.name,
+        "modelRevision": args.model_revision,
+        "benchmarkVersion": benchmark["version"],
+        "glossaryVersion": glossary["version"],
+        "runtime": {
+            "python": platform.python_version(),
+            "threads": args.threads,
+            "context": args.context,
+            "outputTokens": args.output_tokens,
+            "temperature": 0,
+        },
+        "measurements": {
+            "firstRunSeconds": round(first_seconds, 6),
+            "secondRunSeconds": round(second_seconds, 6),
+            "maximumChildResidentSetKiB": child_usage.ru_maxrss,
+        },
+        "summary": {
+            "caseCount": len(results),
+            "nondeterministicCases": sum(not item["deterministic"] for item in results),
+            "protectedTokenFailureCases": sum(
+                bool(item["missingProtectedTokens"]) for item in results
+            ),
+            "glossaryFailureCases": sum(bool(item["glossaryFailures"]) for item in results),
+        },
+        "raw": {
+            "firstOutput": first_raw,
+            "secondOutput": second_raw,
+            "firstStderr": first_stderr,
+            "secondStderr": second_stderr,
+        },
+        "cases": results,
+    }
+    atomic_write_json(args.output, output)
+    os.chmod(args.output, 0o600)
+
+    print(f"Cases: {output['summary']['caseCount']}")
+    print(f"First run: {output['measurements']['firstRunSeconds']:.3f}s")
+    print(f"Second run: {output['measurements']['secondRunSeconds']:.3f}s")
+    print(f"Peak child RSS: {output['measurements']['maximumChildResidentSetKiB']} KiB")
+    print(f"Nondeterministic cases: {output['summary']['nondeterministicCases']}")
+    print(
+        "Protected-token failure cases: "
+        f"{output['summary']['protectedTokenFailureCases']}"
+    )
+    print(f"Glossary failure cases: {output['summary']['glossaryFailureCases']}")
+    print(f"Results: {args.output}")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
