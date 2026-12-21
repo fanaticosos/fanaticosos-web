@@ -107,6 +107,54 @@ export function publishSteps({ hasDraft, translationStatus, audioStatus, publish
   });
 }
 
+// Which step is on screen.
+//
+// The page put every stage in one scroll, including the ones that cannot be
+// done yet: an empty English panel above a disabled audio player above a
+// publish button that does nothing. Reading it meant deciding, each time,
+// which parts applied right now.
+//
+// Only one step is shown. The step the work is actually at is the default,
+// and a finished step can be revisited. A step that has not been reached
+// cannot: there is nothing in it to see.
+export function reachableSteps(steps) {
+  const reachable = [];
+  for (const step of steps) {
+    reachable.push(step.id);
+    if (step.kind !== "done") break;
+  }
+  return reachable;
+}
+
+// What a step says when it has nothing on screen.
+//
+// A panel can be hidden for its own reasons: the English review disappears
+// once the translation is accepted, the audiogram before there is audio. With
+// one step per screen that leaves the step looking broken rather than quiet,
+// so it says which it is.
+export function emptyStepNote(stepId, kind) {
+  if (kind === "later") return "Este paso todavía no se puede hacer.";
+  const done = {
+    translation: "La traducción está hecha y aceptada. No hay nada que revisar aquí.",
+    audio: "Los audios están hechos. No hay nada que revisar aquí.",
+    publish: "Publicado y verificado. No queda nada por hacer aquí.",
+    draft: "El borrador está guardado.",
+  };
+  if (kind === "done") return done[stepId] ?? "Hecho. No hay nada que revisar aquí.";
+  if (kind === "working") return "En curso. Aparecerá aquí en cuanto termine.";
+  if (kind === "failed") return "Falló. El detalle está en los avisos de arriba.";
+  return "Nada que hacer aquí todavía.";
+}
+
+export function activeStep(steps, chosen) {
+  const front = steps.find((step) => step.kind !== "done")?.id ?? steps[steps.length - 1]?.id ?? null;
+  // A choice only holds while it stays reachable. Finishing the translation
+  // while looking back at the draft must not strand the page on the draft,
+  // and a chosen step that the work has moved past is no longer the answer.
+  if (chosen && reachableSteps(steps).includes(chosen)) return chosen;
+  return front;
+}
+
 // A finished step is not a dead button.
 //
 // The toolbar used to say "Traducción creada" and "Publicado" on controls it

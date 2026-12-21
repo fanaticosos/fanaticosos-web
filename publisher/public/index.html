@@ -56,8 +56,9 @@
             <ol id="publish-steps" class="publish-steps" aria-label="Avance de la publicación"></ol>
     <p id="workflow-state" role="status" aria-live="polite">Guarda un borrador válido para comenzar.</p>
         </nav>
+        <p id="step-note" class="step-note" role="status" hidden></p>
         <form id="article-form">
-          <section id="article-section" class="panel workflow-anchor">
+          <section id="article-section" class="panel workflow-anchor" data-step="draft">
             <h2>Artículo en español</h2>
             <label>Título<input id="article-title" name="title" maxlength="300" required></label>
             <label>Resumen para buscadores y redes<textarea name="description" rows="3" maxlength="500" required></textarea></label>
@@ -84,7 +85,7 @@
               <p class="markdown-help">Usa los botones de formato o Markdown. La vista previa no publica ni guarda cambios.</p>
             </div>
           </section>
-          <section id="image-section" class="panel workflow-anchor">
+          <section id="image-section" class="panel workflow-anchor" data-step="draft">
             <h2>Imagen destacada <span>opcional</span></h2>
             <label id="drop-zone" class="drop-zone">
               <strong>Arrastra una imagen aquí</strong>
@@ -97,7 +98,7 @@
             <label>Descripción accesible <span>opcional</span><input name="imageAlt" maxlength="500" placeholder="Si la dejas vacía, usaremos el título del artículo"></label>
             <label>Crédito o pie de foto <span>opcional</span><input name="imageCredit" maxlength="500" placeholder="Ejemplo: Bailey Black/Chicago Bears"></label>
           </section>
-          <details class="panel seo-panel" open>
+          <details class="panel seo-panel" open data-step="draft">
             <summary><span>SEO y apariencia al compartir</span><small>Generado automáticamente</small></summary>
             <p class="seo-help">Se actualiza con el título, resumen, categoría, etiquetas e imagen. Para corregirlo, edita esos campos arriba.</p>
             <div class="seo-preview-grid">
@@ -121,7 +122,7 @@
           <section id="workflow-section" class="panel future workflow-anchor">
             <h2>Crear versiones y vista previa</h2>
             <p class="workflow-explanation">El español se prepara primero y permanece independiente. Después se crea y revisa la versión en inglés.</p>
-            <section id="tts-preflight" class="tts-preflight" hidden>
+            <section id="tts-preflight" class="tts-preflight" hidden data-step="translation">
               <h3 id="tts-preflight-title">Revisión de nombres y lugares</h3>
               <p id="tts-preflight-summary"></p>
               <ul id="tts-preflight-unresolved"></ul>
@@ -131,13 +132,13 @@
               </details>
             </section>
             <div class="future-actions" hidden>
-              <button id="generate-english" class="workflow-primary" disabled type="button">Crear traducción al inglés</button>
-              <button id="generate-audio" disabled hidden type="button">Generar ambos audios</button>
-              <button id="open-preview" disabled type="button">Preparar y abrir vista previa</button>
-              <button id="prepare-release" disabled hidden type="button">Preparar publicación</button>
-              <button id="publish-release" disabled type="button">Publicar</button>
+              <button id="generate-english" class="workflow-primary" disabled type="button" data-step="translation">Crear traducción al inglés</button>
+              <button id="generate-audio" disabled hidden type="button" data-step="audio">Generar ambos audios</button>
+              <button id="open-preview" disabled type="button" data-step="publish">Preparar y abrir vista previa</button>
+              <button id="prepare-release" disabled hidden type="button" data-step="publish">Preparar publicación</button>
+              <button id="publish-release" disabled type="button" data-step="publish">Publicar</button>
             </div>
-            <section id="english-result" class="english-result" hidden>
+            <section id="english-result" class="english-result" hidden data-step="translation">
               <h3>Versión en inglés · editable</h3>
               <p id="english-review-note" hidden>El artículo español cambió después de esta traducción. Revisa el inglés: si aún corresponde al artículo, confírmalo; si no, crea una nueva traducción. El audio español se conserva.</p>
               <label>Título<input id="english-title" maxlength="300"></label>
@@ -146,7 +147,7 @@
               <button id="save-english" type="button">Guardar corrección en inglés</button>
               <button id="retranslate-english" type="button" hidden>Crear nueva traducción</button>
             </section>
-            <section id="audio-result" class="english-result" hidden>
+            <section id="audio-result" class="english-result" hidden data-step="audio">
               <h3>Audios · escuchar antes de publicar</h3>
               <p>Cada guion controla únicamente su propio audio. Editar español no elimina inglés, y editar inglés no vuelve a generar español. Usa pausas como &lt;pause=0.7s&gt;.</p>
               <p>No se gastarán créditos hasta que pulses el botón para generar el audio del idioma correspondiente.</p>
@@ -162,7 +163,7 @@
               <div id="audio-en-player" hidden><p>Audio en inglés</p><audio id="audio-en" controls preload="metadata"></audio></div>
               <button id="regenerate-english-audio" type="button">Generar audio en inglés</button>
             </section>
-            <section id="audiogram-result" class="english-result" hidden>
+            <section id="audiogram-result" class="english-result" hidden data-step="audio">
               <h3>Contenido para redes</h3>
               <p id="audiogram-status">Preparando video completo para YouTube…</p>
               <video id="audiogram-video" class="audiogram-preview" controls preload="metadata" hidden></video>
