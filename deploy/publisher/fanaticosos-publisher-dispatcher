@@ -18,6 +18,23 @@ claim_job() {
 install -d -o "$service_account" -g "$service_account" -m 0700 "$queue_root" "$jobs_root"
 install -d -o "$service_account" -g "$service_account" -m 0700 "$releases_root"
 
+# The wake file is consumed BEFORE the scan, never after.
+#
+# The path unit uses PathExists, which fires when .wake appears and re-arms
+# only once it is gone. Deleting it after the scan loses every job queued
+# while the scan was running: the publisher's write found the file already
+# there, so systemd saw no change, and the delete at the end then re-armed
+# the trigger with nobody left to pull it. The job sat in the queue for ever,
+# invisible, and no retry could rescue it because the entry already existed.
+#
+# Consuming it first inverts that. A job queued mid-scan recreates .wake,
+# systemd sees it appear, and another dispatch follows this one. At worst the
+# dispatcher runs once more with nothing to do.
+#
+# Observed on 2026-12-21: an English TTS job admitted at 15:31:09 was still
+# queued half an hour and three requests later.
+rm -f -- "$queue_root/.wake"
+
 shopt -s nullglob
 for queued in "$queue_root"/translation-*-r*-*; do
   [[ -d "$queued" && ! -L "$queued" ]] || continue
@@ -115,4 +132,3 @@ for queued in "$queue_root"/deploy-release-*-r*-*; do
   systemctl reset-failed "fanaticosos-production-deploy@$job_id.service" 2>/dev/null || true
   systemctl start --no-block "fanaticosos-production-deploy@$job_id.service"
 done
-rm -f -- "$queue_root/.wake"
