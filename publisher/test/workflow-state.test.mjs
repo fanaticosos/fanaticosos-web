@@ -121,3 +121,38 @@ test("the step bar says where you are, and only one step is now", () => {
     assert.equal(fronts.length, 1);
   }
 });
+
+test("not knowing what is published is not the same as nothing being published", () => {
+  const draft = { revision: 6 };
+  const live = { status: "completed", draftRevision: 6 };
+
+  // Before the server answers, the bar used to assert "Sin publicar" for an
+  // article that was in fact live. It now says it is still asking.
+  const checking = publicationTruth({ draft, published: null, known: false });
+  assert.equal(checking.state, "checking");
+  assert.equal(checking.publishedRevision, null);
+  assert.equal(checking.savedRevision, 6);
+  assert.match(publicationTruthMessage(checking), /Comprobando/);
+
+  // Once it answers, nothing changed about the old behaviour.
+  assert.equal(publicationTruth({ draft, published: null, known: true }).state, "never-published");
+  assert.equal(publicationTruth({ draft, published: live, known: true }).state, "current");
+  // Callers that pass no flag keep the old meaning.
+  assert.equal(publicationTruth({ draft, published: live }).state, "current");
+  // No draft still wins over everything.
+  assert.equal(publicationTruth({ draft: null, known: false }).state, "no-draft");
+});
+
+test("the last step waits for the answer instead of claiming work is left", () => {
+  const done = { hasDraft: true, translationStatus: "completed", audioStatus: "completed", savedRevision: 6 };
+  const kind = (input) => publishSteps(input).find((s) => s.id === "publish").kind;
+
+  // Everything else finished and the answer still in flight: checking.
+  assert.equal(kind({ ...done, publishedRevision: null, publicationKnown: false }), "working");
+  // The answer arrives: revision 6 is live, so the step is done.
+  assert.equal(kind({ ...done, publishedRevision: 6 }), "done");
+  // The answer arrives and nothing is live: there really is work left.
+  assert.equal(kind({ ...done, publishedRevision: null }), "now");
+  // Not knowing never turns an already-done step into a question.
+  assert.equal(kind({ ...done, publishedRevision: 6, publicationKnown: false }), "done");
+});

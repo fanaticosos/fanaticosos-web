@@ -10,9 +10,15 @@ export function deploymentStateForRevision(deployment, revision) {
 // What the public site shows against what the editor holds. A file's existence
 // never proves a workflow step completed, and neither does a deployment that
 // was merely attempted: only a published one changes what readers see.
-export function publicationTruth({ draft, published }) {
+export function publicationTruth({ draft, published, known = true }) {
   if (!draft) return { state: "no-draft", savedRevision: null, publishedRevision: null };
   const savedRevision = draft.revision;
+  // Opening an article asked the server what was live, and until it answered
+  // the bar said "Sin publicar" — a confident falsehood for an article that
+  // is in fact live, shown for as long as the four requests ahead of it take.
+  // Not knowing yet and knowing there is nothing are different things, and
+  // the bar whose whole job is the truth has to tell them apart.
+  if (!known) return { state: "checking", savedRevision, publishedRevision: null };
   if (!published || published.status !== "completed" || !published.draftRevision) {
     return { state: "never-published", savedRevision, publishedRevision: null };
   }
@@ -25,6 +31,7 @@ export function publicationTruth({ draft, published }) {
 export function publicationTruthMessage(truth) {
   if (truth.state === "behind") return `La web muestra la revisión ${truth.publishedRevision}; tú tienes guardada la ${truth.savedRevision}.`;
   if (truth.state === "ahead") return `La web muestra la revisión ${truth.publishedRevision}, posterior a la ${truth.savedRevision} que tienes abierta.`;
+  if (truth.state === "checking") return "Comprobando qué hay publicado…";
   if (truth.state === "never-published") return "Todavía no se ha publicado ninguna revisión de este artículo.";
   if (truth.state === "current") return "La web muestra exactamente lo que tienes guardado.";
   return "";
@@ -72,7 +79,7 @@ function rawStep(status) {
   return "todo";
 }
 
-export function publishSteps({ hasDraft, translationStatus, audioStatus, publishedRevision, savedRevision } = {}) {
+export function publishSteps({ hasDraft, translationStatus, audioStatus, publishedRevision, savedRevision, publicationKnown = true } = {}) {
   const raw = {
     draft: hasDraft ? "done" : "todo",
     translation: rawStep(translationStatus),
@@ -82,6 +89,9 @@ export function publishSteps({ hasDraft, translationStatus, audioStatus, publish
     // publication bar was built to stop telling.
     publish: publishedRevision && publishedRevision === savedRevision ? "done" : "todo",
   };
+  // While the answer is still in flight, the last step says it is checking
+  // rather than claiming there is work left to do.
+  if (!publicationKnown && raw.publish === "todo") raw.publish = "working";
   // Nothing past the front reads as done, even when it once finished. With
   // the audio gone stale over a published revision 2, revision 2 really is
   // live — but there is still work to do before it is right, and a green
