@@ -1,5 +1,5 @@
 import { generateSeoPreview } from "/seo.js";
-import { activeStep, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, reachableSteps, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
+import { activeStep, emptyStepNote, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, reachableSteps, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
 import { narrationScriptFromMarkdown } from "/narration-from-markdown.js";
 
 const form = document.querySelector("#article-form");
@@ -128,19 +128,25 @@ function applyDockState(button, state) {
 }
 
 const publishStepsList = document.querySelector("#publish-steps");
+const stepNote = document.querySelector("#step-note");
 let chosenStep = null;
 
 // Showing one step is hiding the others, and the parts that belong to no step
 // (the SEO panel, the workflow explanation) stay where they are.
-function showOnlyStep(step) {
+function showOnlyStep(step, kind) {
+  let anythingVisible = false;
   for (const element of document.querySelectorAll("[data-step]")) {
     const mine = element.dataset.step === step;
     element.classList.toggle("step-hidden", !mine);
     // Hiding a control must also take it out of the tab order, or the page
     // still leads a keyboard through panels nobody can see.
     if (element.tagName === "BUTTON") element.tabIndex = mine ? 0 : -1;
+    if (mine && !element.hidden) anythingVisible = true;
   }
-  document.querySelector("#workflow-section")?.classList.toggle("step-empty", !document.querySelector(`[data-step="${step}"]:not(#article-section):not(#image-section)`));
+  // A step whose panels are all hidden for their own reasons would otherwise
+  // look broken instead of quiet.
+  stepNote.hidden = anythingVisible;
+  if (!anythingVisible) stepNote.textContent = emptyStepNote(step, kind);
 }
 const STEP_WORDS = { done: "hecho", now: "en este paso", working: "en curso", failed: "con error", later: "pendiente" };
 
@@ -178,7 +184,7 @@ function renderPublishSteps() {
     item.dataset.active = String(step.id === active);
     return item;
   }));
-  showOnlyStep(active);
+  showOnlyStep(active, steps.find((step) => step.id === active)?.kind ?? "later");
 }
 
 function syncWorkflowDock() {

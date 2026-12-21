@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { activeStep, reachableSteps, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
+import { activeStep, emptyStepNote, reachableSteps, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
 
 test("audio buttons say generate until that language has an accepted audio", () => {
   assert.equal(audioActionLabel("es", false), "Generar audio en español");
@@ -191,4 +191,24 @@ test("one step on screen, and only the ones reached can be revisited", () => {
   // An unknown choice is ignored, never shown.
   assert.equal(activeStep(saved, "inventado"), "translation");
   assert.equal(activeStep([], null), null);
+});
+
+test("a step with nothing on screen says which kind of nothing it is", () => {
+  // Quiet, not broken: the English review disappears once the translation is
+  // accepted, and with one step per screen that left an empty page.
+  assert.match(emptyStepNote("translation", "done"), /hecha y aceptada/);
+  assert.match(emptyStepNote("audio", "done"), /audios están hechos/);
+  assert.match(emptyStepNote("publish", "done"), /Publicado y verificado/);
+
+  // Not reached beats done: a later step says so whatever its id.
+  assert.match(emptyStepNote("audio", "later"), /todavía no se puede hacer/);
+  assert.match(emptyStepNote("publish", "later"), /todavía no se puede hacer/);
+
+  assert.match(emptyStepNote("translation", "working"), /En curso/);
+  assert.match(emptyStepNote("translation", "failed"), /Falló/);
+
+  // An id nobody planned for still gets a sentence, never an empty panel.
+  for (const kind of ["done", "later", "working", "failed", "now"]) {
+    assert.ok(emptyStepNote("inventado", kind).length > 0);
+  }
 });

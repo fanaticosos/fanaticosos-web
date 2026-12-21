@@ -183,3 +183,4 @@ input:focus, textarea:focus { border-color: #ff8a3d; box-shadow: 0 0 0 3px #ff6a
 .publish-steps li > button { all: unset; cursor: pointer; }
 .publish-steps li > button:focus-visible { outline: 2px solid #ff7b2f; outline-offset: 3px; border-radius: 3px; }
 .workflow-dock .publish-steps li[data-kind="later"] { opacity: 0.55; }
+.step-note { margin: 0 0 18px; padding: 14px 16px; border: 1px dashed #2b4257; border-radius: 10px; color: #8fa5b8; }

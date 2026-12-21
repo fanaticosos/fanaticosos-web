@@ -126,6 +126,26 @@ export function reachableSteps(steps) {
   return reachable;
 }
 
+// What a step says when it has nothing on screen.
+//
+// A panel can be hidden for its own reasons: the English review disappears
+// once the translation is accepted, the audiogram before there is audio. With
+// one step per screen that leaves the step looking broken rather than quiet,
+// so it says which it is.
+export function emptyStepNote(stepId, kind) {
+  if (kind === "later") return "Este paso todavía no se puede hacer.";
+  const done = {
+    translation: "La traducción está hecha y aceptada. No hay nada que revisar aquí.",
+    audio: "Los audios están hechos. No hay nada que revisar aquí.",
+    publish: "Publicado y verificado. No queda nada por hacer aquí.",
+    draft: "El borrador está guardado.",
+  };
+  if (kind === "done") return done[stepId] ?? "Hecho. No hay nada que revisar aquí.";
+  if (kind === "working") return "En curso. Aparecerá aquí en cuanto termine.";
+  if (kind === "failed") return "Falló. El detalle está en los avisos de arriba.";
+  return "Nada que hacer aquí todavía.";
+}
+
 export function activeStep(steps, chosen) {
   const front = steps.find((step) => step.kind !== "done")?.id ?? steps[steps.length - 1]?.id ?? null;
   // A choice only holds while it stays reachable. Finishing the translation
