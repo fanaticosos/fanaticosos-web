@@ -1959,15 +1959,15 @@ command_dispatcher_status() {
     echo "WAKE=absent"
   fi
 
-  # A directory in the queue does not mean a job is waiting. The dispatcher
-  # skips any entry whose job already exists under jobs_root, and the entry
-  # is sometimes left behind afterwards; the first run of this command found
-  # one 69 days old for an article that had published fine back in October.
-  # Reporting that as queued is a false alarm, and a false alarm in a stuck
-  # job detector is worse than no detector: it teaches you to ignore it. So
-  # the same test the dispatcher uses decides which of the two an entry is.
+  # A directory in the queue does not prove a job is waiting, and this
+  # command cannot yet tell the two apart. The first run found an entry 69
+  # days old whose article (Bears 7, Packers 31) published fine back in
+  # October: the deploy finished, the directory was never cleaned up, and the
+  # job is in neither jobs_root nor the queue's gift. Deciding which it is
+  # needs the job's row in the database, which nothing here can read yet
+  # (issue #32). So the ages are reported and judged by eye, and only the two
+  # facts this command can establish on its own are allowed to fail it.
   waiting=0
-  local leftover=0
   local name
   local age
   shopt -s nullglob
@@ -1975,17 +1975,15 @@ command_dispatcher_status() {
     [[ -d "$entry" && ! -L "$entry" ]] || continue
     name="$(basename "$entry")"
     age="$(( $(date +%s) - $(stat -c %Y "$entry") ))"
-    if [[ -e "$jobs_root/$name" ]]; then
-      leftover=$(( leftover + 1 ))
-      printf 'LEFTOVER=%s age=%ss\n' "$name" "$age"
+    waiting=$(( waiting + 1 ))
+    if (( age > 3600 )); then
+      printf 'ENTRY=%s age=%ss OLD: either stuck or never cleaned up; check the database\n' "$name" "$age"
     else
-      waiting=$(( waiting + 1 ))
-      printf 'WAITING=%s age=%ss\n' "$name" "$age"
+      printf 'ENTRY=%s age=%ss\n' "$name" "$age"
     fi
   done
   shopt -u nullglob
-  echo "WAITING_TOTAL=$waiting"
-  echo "LEFTOVER_TOTAL=$leftover"
+  echo "ENTRY_TOTAL=$waiting"
 
   # A path unit that is not listening is the failure that hides; say so loudly
   # rather than leaving it to be read off the lines above.
