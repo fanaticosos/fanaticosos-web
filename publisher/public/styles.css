@@ -34,6 +34,9 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 46px); }
 .publication-truth[data-state="behind"] .truth-note,
 .publication-truth[data-state="ahead"] .truth-note { color: #e8b34a; }
 .publication-truth[data-state="current"] .truth-chip-published { background: #5fbf8f; color: #07111f; }
+/* Still asking: neither green nor a claim that nothing is published. */
+.publication-truth[data-state="checking"] .truth-chip-published { background: #1b2f42; color: #93aabd; }
+.publication-truth[data-state="checking"] .truth-note { color: #7c93a6; }
 .activity-panel { margin-bottom: 18px; border: 1px solid #2f526b; border-radius: 9px; background: #0d2132; color: #a9cce0; font-size: 13px; }
 .activity-panel summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 15px; cursor: pointer; font-weight: 800; }
 .activity-panel summary::marker { color: #ff7b2f; }

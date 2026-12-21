@@ -70,21 +70,25 @@ let audiogramTimer = null;
 let deploymentTimer = null;
 // Tied to the article it came from: switching articles must never leave the
 // previous one's published revision on screen.
-let latestPublished = { articleId: null, state: null };
+let latestPublished = { articleId: null, state: null, known: false };
 
 // Saved revision against the revision the public site is actually serving.
 // Shown on every screen of the article, because a mismatch here is invisible
 // otherwise and silently ships an old page.
+function currentPublicationTruth() {
+  const mine = latestPublished.articleId === current?.articleId;
+  return publicationTruth({ draft: current, published: mine ? latestPublished.state : null, known: mine && latestPublished.known });
+}
+
 function renderPublicationTruth() {
-  const published = latestPublished.articleId === current?.articleId ? latestPublished.state : null;
-  const truth = publicationTruth({ draft: current, published });
+  const truth = currentPublicationTruth();
   if (truth.state === "no-draft") { publicationTruthBar.hidden = true; return; }
   publicationTruthBar.hidden = false;
   publicationTruthBar.dataset.state = truth.state;
   truthSaved.textContent = `Guardado · revisión ${truth.savedRevision}`;
   truthPublished.textContent = truth.publishedRevision
     ? `Publicado · revisión ${truth.publishedRevision}`
-    : "Sin publicar";
+    : truth.state === "checking" ? "Comprobando…" : "Sin publicar";
   truthNote.textContent = publicationTruthMessage(truth);
 }
 let markdownPreviewTimer = null;
@@ -127,12 +131,14 @@ const publishStepsList = document.querySelector("#publish-steps");
 const STEP_WORDS = { done: "hecho", now: "en este paso", working: "en curso", failed: "con error", later: "pendiente" };
 
 function renderPublishSteps() {
+  const truth = currentPublicationTruth();
   const steps = publishSteps({
     hasDraft: Boolean(current),
     translationStatus: latestTranslationStatus,
     audioStatus: latestAudioStatus,
-    publishedRevision: latestPublished.articleId === current?.articleId ? latestPublished.state?.revision : null,
-    savedRevision: current?.revision,
+    publishedRevision: truth.publishedRevision,
+    savedRevision: truth.savedRevision,
+    publicationKnown: truth.state !== "checking",
   });
   publishStepsList.replaceChildren(...steps.map((step) => {
     const item = document.createElement("li");
@@ -378,6 +384,7 @@ function setFields(draft) {
   generateEnglish.disabled = !canStartTranslation({ draft });
   translationNeedsConfirmation = false;
   translationSourceChangedSinceReview = false;
+  latestPublished = { articleId: null, state: null, known: false };
   latestAudioStatus = null;
   latestTranslationStatus = null;
   latestReleaseStatus = null;
@@ -1080,7 +1087,7 @@ async function pollDeployment() {
   try {
     const { deployment, published } = await request(`/api/drafts/${articleId}/publish`);
     if (current?.articleId !== articleId) return null;
-    latestPublished = { articleId, state: published ?? null };
+    latestPublished = { articleId, state: published ?? null, known: true };
     renderPublicationTruth();
     if (!deployment) return null;
     const deploymentState = deploymentStateForRevision(deployment, current.revision);
