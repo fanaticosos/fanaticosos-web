@@ -232,3 +232,28 @@ test("the dispatcher sweeps on a timer, not only when a wake file appears", asyn
   assert.match(timer, /Persistent=true/);
   assert.match(timer, /Unit=fanaticosos-publisher-dispatcher\.service/);
 });
+
+test("the admin can say whether anything is pulling the queue", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const helper = await readFile(new URL("../../deploy/admin/fanaticosos-blog-admin", import.meta.url), "utf8");
+
+  // The audio job that sat queued for half an hour was invisible: nothing on
+  // the machine would report a directory waiting with no dispatcher coming.
+  assert.match(helper, /command_dispatcher_status\(\)/);
+  assert.match(helper, /^ {2}dispatcher-status$/m);
+  assert.match(helper, /dispatcher-status\)\n\s+\[\[ \$# == 0 \]\]/);
+
+  // All three things that answer "is it stuck" have to be reported.
+  assert.match(helper, /fanaticosos-publisher-dispatcher\.path/);
+  assert.match(helper, /fanaticosos-publisher-dispatcher\.timer/);
+  assert.match(helper, /QUEUED_TOTAL=/);
+
+  // A path unit or sweep timer that is not listening must fail the command,
+  // not sit quietly in the output waiting to be noticed.
+  assert.match(helper, /queued jobs will never start/);
+  assert.match(helper, /sweep timer is not active/);
+
+  // The queue path must be a real variable, not an empty expansion that would
+  // make the command walk the filesystem root and report nothing wrong.
+  assert.match(helper, /readonly queue_root="\$publisher_data\/queue"/);
+});
