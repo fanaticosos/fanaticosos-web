@@ -31,6 +31,8 @@ readonly publisher_dispatcher_service_source="$repository/deploy/systemd/fanatic
 readonly publisher_dispatcher_service_installed="/etc/systemd/system/fanaticosos-publisher-dispatcher.service"
 readonly publisher_dispatcher_path_source="$repository/deploy/systemd/fanaticosos-publisher-dispatcher.path"
 readonly publisher_dispatcher_path_installed="/etc/systemd/system/fanaticosos-publisher-dispatcher.path"
+readonly publisher_dispatcher_timer_source="$repository/deploy/systemd/fanaticosos-publisher-dispatcher.timer"
+readonly publisher_dispatcher_timer_installed="/etc/systemd/system/fanaticosos-publisher-dispatcher.timer"
 readonly publisher_release_source="$repository/deploy/systemd/fanaticosos-release@.service"
 readonly publisher_release_installed="/etc/systemd/system/fanaticosos-release@.service"
 readonly publisher_music_release_source="$repository/deploy/systemd/fanaticosos-music-release@.service"
@@ -1491,6 +1493,7 @@ command_install_publisher() {
   [[ -x "$publisher_dispatcher_source" ]] || stop "Versioned publisher dispatcher is missing."
   [[ -f "$publisher_dispatcher_service_source" ]] || stop "Dispatcher service unit is missing."
   [[ -f "$publisher_dispatcher_path_source" ]] || stop "Dispatcher path unit is missing."
+  [[ -f "$publisher_dispatcher_timer_source" ]] || stop "Dispatcher timer unit is missing."
   [[ -f "$publisher_release_source" ]] || stop "Release build template is missing."
   [[ -f "$publisher_music_release_source" ]] || stop "Music release template is missing."
   [[ -f "$publisher_music_deploy_source" ]] || stop "Music deploy template is missing."
@@ -1522,6 +1525,10 @@ command_install_publisher() {
   install -o root -g root -m 0644 "$publisher_retention_source" "$publisher_retention_installed"
   install -o root -g root -m 0644 "$publisher_retention_timer_source" "$publisher_retention_timer_installed"
   systemctl daemon-reload
+  if ! diagnostics="$(systemd-analyze verify "$publisher_dispatcher_timer_source" 2>&1)"; then
+    stop "Dispatcher timer unit produced diagnostics: $diagnostics"
+  fi
+  install -o root -g root -m 0644 "$publisher_dispatcher_timer_source" "$publisher_dispatcher_timer_installed"
   if ! diagnostics="$(systemd-analyze verify "$publisher_dispatcher_path_source" 2>&1)"; then
     stop "Publisher dispatcher path failed verification: $diagnostics"
   fi
@@ -1529,6 +1536,7 @@ command_install_publisher() {
   install -o root -g root -m 0644 "$publisher_dispatcher_path_source" "$publisher_dispatcher_path_installed"
   systemctl daemon-reload
   systemctl enable --now fanaticosos-publisher-dispatcher.path
+  systemctl enable --now fanaticosos-publisher-dispatcher.timer
   systemctl enable fanaticosos-release-retention.timer
   systemctl enable fanaticosos-publisher.service
   systemctl restart fanaticosos-publisher.service
