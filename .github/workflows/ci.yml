@@ -85,3 +85,10 @@ jobs:
 
       - name: Test translation Python modules
         run: python3 -m unittest discover -s scripts/translation -p 'test_*.py'
+
+      # The build is the content, settings and route validation gate, and the
+      # one that catches what the individual validators do not. On 2026-12-21
+      # it was the only thing that found 128 Finder copies ("name 2.md") whose
+      # duplicate article identities had been breaking it for weeks.
+      - name: Build
+        run: npm run build
