@@ -85,6 +85,9 @@ class TranslationSystemdUnitTests(unittest.TestCase):
         # Placement is measured too: distribute was worth ~12 percent across
         # three runs per configuration, with no overlap between the groups.
         self.assertIn("--numa distribute", command)
+        # Without this the worker writes no progress and the editor is back to
+        # twenty silent minutes of a spinner.
+        self.assertIn("%i/progress.json", command)
 
 
 if __name__ == "__main__":

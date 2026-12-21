@@ -30,6 +30,28 @@ export function publicationTruthMessage(truth) {
   return "";
 }
 
+// What a running translation says about itself.
+//
+// Twenty minutes of a spinner and an elapsed clock cannot tell a slow job from
+// a stuck one, which is the whole reason anyone pressed Retry on a job that
+// was working. The worker reports batches; this turns them into a sentence.
+//
+// The job may be older than this code, or newer, so a missing progress block
+// falls back to the clock rather than breaking.
+export function translationProgressLine(translation, { formatElapsed } = {}) {
+  const elapsed = formatElapsed ? formatElapsed(translation?.createdAt) : null;
+  const suffix = elapsed ? ` · ${elapsed} transcurridos` : "";
+  if (translation?.status === "queued") return `En cola${suffix}`;
+
+  const progress = translation?.progress;
+  if (progress?.stage === "assembling") return `Ensamblando la traducción${suffix}`;
+  if (progress?.stage === "translating" && progress.totalBatches > 0) {
+    const current = Math.min(progress.completedBatches + 1, progress.totalBatches);
+    return `Traduciendo al inglés · bloque ${current} de ${progress.totalBatches}${suffix}`;
+  }
+  return `Traduciendo al inglés${suffix}`;
+}
+
 export function canStartTranslation({ draft, translation, unsavedChanges = false }) {
   return Boolean(draft) && !unsavedChanges && !translation;
 }
