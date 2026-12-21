@@ -107,6 +107,34 @@ export function publishSteps({ hasDraft, translationStatus, audioStatus, publish
   });
 }
 
+// Which step is on screen.
+//
+// The page put every stage in one scroll, including the ones that cannot be
+// done yet: an empty English panel above a disabled audio player above a
+// publish button that does nothing. Reading it meant deciding, each time,
+// which parts applied right now.
+//
+// Only one step is shown. The step the work is actually at is the default,
+// and a finished step can be revisited. A step that has not been reached
+// cannot: there is nothing in it to see.
+export function reachableSteps(steps) {
+  const reachable = [];
+  for (const step of steps) {
+    reachable.push(step.id);
+    if (step.kind !== "done") break;
+  }
+  return reachable;
+}
+
+export function activeStep(steps, chosen) {
+  const front = steps.find((step) => step.kind !== "done")?.id ?? steps[steps.length - 1]?.id ?? null;
+  // A choice only holds while it stays reachable. Finishing the translation
+  // while looking back at the draft must not strand the page on the draft,
+  // and a chosen step that the work has moved past is no longer the answer.
+  if (chosen && reachableSteps(steps).includes(chosen)) return chosen;
+  return front;
+}
+
 // A finished step is not a dead button.
 //
 // The toolbar used to say "Traducción creada" and "Publicado" on controls it
