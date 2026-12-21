@@ -156,6 +156,12 @@ function showOnlyStep(step, kind) {
   stepNote.hidden = anythingVisible;
   if (!anythingVisible) stepNote.textContent = emptyStepNote(step, kind);
 }
+
+function scrollStepIntoView(step) {
+  const first = [...document.querySelectorAll(`[data-step="${step}"]`)].find(isRendered)
+    ?? (stepNote.hidden ? null : stepNote);
+  first?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 const STEP_WORDS = { done: "hecho", now: "en este paso", working: "en curso", failed: "con error", later: "pendiente" };
 
 function renderPublishSteps() {
@@ -182,7 +188,11 @@ function renderPublishSteps() {
       button.type = "button";
       button.textContent = step.label;
       button.setAttribute("aria-label", `${step.label}: ${STEP_WORDS[step.kind]}`);
-      button.addEventListener("click", () => { chosenStep = step.id; renderPublishSteps(); });
+      button.addEventListener("click", () => {
+        chosenStep = step.id;
+        renderPublishSteps();
+        scrollStepIntoView(step.id);
+      });
       item.append(button);
     } else {
       item.textContent = step.label;
