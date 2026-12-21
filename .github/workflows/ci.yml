@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate content
+        run: npm run validate:content
+
+      - name: Validate settings
+        run: npm run validate:settings
+
+      - name: Validate Game Center
+        run: npm run validate:game-center
+
+      - name: Validate NFL logos
+        run: npm run validate:nfl-logos
+
+      - name: Validate participation slots
+        run: npm run validate:participation-slots
+
+      - name: Validate Pages Functions
+        run: npm run validate:functions
+
+      - name: Test content validation
+        run: npm run test:content-validation
+
+      - name: Test article discovery
+        run: npm run test:article-discovery
+
+      - name: Test article routes
+        run: npm run test:article-routes
+
+      - name: Test site settings
+        run: npm run test:site-settings
+
+      - name: Test participation slots
+        run: npm run test:participation-slots
+
+      - name: Test participation backend
+        run: npm run test:participation-backend
+
+      - name: Test access authentication
+        run: npm run test:access-auth
+
+      - name: Test fan map location
+        run: npm run test:fan-map-location
+
+      - name: Test build media policy
+        run: npm run test:build-media-policy
+
+      - name: Test database
+        run: npm run test:database
+
+      - name: Test publisher
+        run: npm run test:publisher
+
+      - name: Test translation Python modules
+        run: python3 -m unittest discover -s scripts/translation -p 'test_*.py'
+
+      # The build is the content, settings and route validation gate, and the
+      # one that catches what the individual validators do not. On 2026-12-21
+      # it was the only thing that found 128 Finder copies ("name 2.md") whose
+      # duplicate article identities had been breaking it for weeks.
+      - name: Build
+        run: npm run build
