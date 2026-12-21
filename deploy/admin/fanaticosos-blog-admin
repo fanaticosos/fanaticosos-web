@@ -70,6 +70,7 @@ readonly publisher_database_cli="$repository/scripts/publisher/manage_database.m
 readonly tts_demo_fixture="$repository/benchmarks/tts/long-form-review.json"
 readonly fixture="$repository/benchmarks/translation/full-article-request.json"
 readonly jobs_root="$data_root/jobs"
+readonly queue_root="$publisher_data/queue"
 readonly kokoro_venv="$data_root/runtimes/tts-benchmark-kokoro-v1"
 readonly kokoro_requirements="$repository/config/tts/kokoro-benchmark-requirements.txt"
 readonly kokoro_manifest="$repository/config/tts/kokoro-candidate-files.json"
@@ -179,6 +180,7 @@ Commands:
   cloudflare-production-failure RELEASE_JOB_ID
   install-publisher EXPECTED_COMMIT
   publisher-status
+  dispatcher-status
   install-game-center-automation EXPECTED_COMMIT
   game-center-automation-status
   run-game-center-update EXPECTED_COMMIT
@@ -1932,6 +1934,51 @@ command_publisher_status() {
     stop "Publisher service is not active."
 }
 
+# What the queue looks like right now, and whether anything is pulling it.
+#
+# The audio job that sat queued for half an hour on 2026-12-21 was invisible:
+# nothing on the machine would say that a directory was waiting in the queue
+# with no dispatcher coming for it. The path unit, the sweep timer and the
+# queue contents are the three things that answer "is it stuck", so they are
+# printed together.
+command_dispatcher_status() {
+  local waiting
+
+  systemctl show fanaticosos-publisher-dispatcher.path \
+    --property=LoadState --property=ActiveState --property=SubState --no-pager
+  systemctl show fanaticosos-publisher-dispatcher.timer \
+    --property=LoadState --property=ActiveState --property=SubState \
+    --property=LastTriggerUSec --property=NextElapseUSecRealtime --no-pager
+  systemctl show fanaticosos-publisher-dispatcher.service \
+    --property=ActiveState --property=SubState --property=Result \
+    --property=ExecMainStatus --property=ExecMainExitTimestamp --no-pager
+
+  if [[ -e "$queue_root/.wake" ]]; then
+    echo "WAKE=present"
+  else
+    echo "WAKE=absent"
+  fi
+
+  waiting=0
+  shopt -s nullglob
+  for entry in "$queue_root"/*; do
+    [[ -d "$entry" && ! -L "$entry" ]] || continue
+    waiting=$(( waiting + 1 ))
+    printf 'QUEUED=%s age=%ss\n' "$(basename "$entry")" \
+      "$(( $(date +%s) - $(stat -c %Y "$entry") ))"
+  done
+  shopt -u nullglob
+  echo "QUEUED_TOTAL=$waiting"
+
+  # A path unit that is not listening is the failure that hides; say so loudly
+  # rather than leaving it to be read off the lines above.
+  [[ "$(systemctl is-active fanaticosos-publisher-dispatcher.path)" == "active" ]] || \
+    stop "Dispatcher path unit is not active; queued jobs will never start."
+  [[ "$(systemctl is-active fanaticosos-publisher-dispatcher.timer)" == "active" ]] || \
+    stop "Dispatcher sweep timer is not active; a job queued during a scan could sit for ever."
+  echo "PASS: Dispatcher is listening and the sweep timer is armed."
+}
+
 command_prepare_tts_demo() {
   local expected="$1"
   local job_id="$2"
@@ -2737,6 +2784,10 @@ case "$command" in
   publisher-status)
     [[ $# == 0 ]] || stop "publisher-status takes no arguments."
     command_publisher_status
+    ;;
+  dispatcher-status)
+    [[ $# == 0 ]] || stop "dispatcher-status takes no arguments."
+    command_dispatcher_status
     ;;
   install-game-center-automation)
     [[ $# == 1 ]] || stop "install-game-center-automation requires EXPECTED_COMMIT."
