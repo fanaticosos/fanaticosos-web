@@ -133,6 +133,11 @@ let chosenStep = null;
 
 // Showing one step is hiding the others, and the parts that belong to no step
 // (the SEO panel, the workflow explanation) stay where they are.
+function isRendered(element) {
+  if (typeof element.checkVisibility === "function") return element.checkVisibility();
+  return Boolean(element.offsetParent) && !element.hidden;
+}
+
 function showOnlyStep(step, kind) {
   let anythingVisible = false;
   for (const element of document.querySelectorAll("[data-step]")) {
@@ -141,7 +146,10 @@ function showOnlyStep(step, kind) {
     // Hiding a control must also take it out of the tab order, or the page
     // still leads a keyboard through panels nobody can see.
     if (element.tagName === "BUTTON") element.tabIndex = mine ? 0 : -1;
-    if (mine && !element.hidden) anythingVisible = true;
+    // The element's own hidden attribute is not the question: a control whose
+    // wrapper is hidden counted as visible and left the step looking full
+    // when it was empty. Ask whether it is actually rendered.
+    if (mine && isRendered(element)) anythingVisible = true;
   }
   // A step whose panels are all hidden for their own reasons would otherwise
   // look broken instead of quiet.
