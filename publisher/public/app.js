@@ -1,5 +1,5 @@
 import { generateSeoPreview } from "/seo.js";
-import { audioActionLabel, canStartTranslation, deploymentStateForRevision, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
+import { audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
 import { narrationScriptFromMarkdown } from "/narration-from-markdown.js";
 
 const form = document.querySelector("#article-form");
@@ -113,15 +113,28 @@ window.addEventListener("beforeunload", (event) => {
   event.returnValue = "";
 });
 
+// A step that is finished is drawn as a label, not as a button nobody can
+// press. The control keeps its place in the row so nothing jumps around.
+function applyDockState(button, state) {
+  button.textContent = state.label;
+  button.disabled = state.kind !== "action";
+  button.dataset.state = state.kind;
+  button.setAttribute("aria-disabled", String(state.kind !== "action"));
+}
+
 function syncWorkflowDock() {
   dockSave.disabled = document.querySelector("#save-draft").disabled;
-  dockTranslate.disabled = translationNeedsConfirmation ? saveEnglish.disabled : generateEnglish.disabled;
-  dockTranslate.textContent = translationNeedsConfirmation ? "Revisar inglés" : generateEnglish.textContent;
-  dockPreview.disabled = !current;
-  dockPublish.disabled = !current || ["Publicando…", "Publicado"].includes(publishRelease.textContent);
-  dockPublish.textContent = ["Publicando…", "Publicado", "Reintentar publicación"].includes(publishRelease.textContent)
+
+  const translateLabel = translationNeedsConfirmation ? "Revisar inglés" : generateEnglish.textContent;
+  const translateDisabled = translationNeedsConfirmation ? saveEnglish.disabled : generateEnglish.disabled;
+  applyDockState(dockTranslate, dockControlState({ label: translateLabel, disabled: translateDisabled }));
+
+  applyDockState(dockPreview, dockControlState({ label: "Vista previa", disabled: !current }));
+
+  const publishLabel = ["Publicando…", "Publicado", "Reintentar publicación"].includes(publishRelease.textContent)
     ? publishRelease.textContent
     : latestReleaseStatus === "completed" ? "Publicar" : "Preparar publicación";
+  applyDockState(dockPublish, dockControlState({ label: publishLabel, disabled: !current }));
 }
 
 for (const source of [document.querySelector("#save-draft"), generateEnglish, saveEnglish, openPreview, publishRelease]) {

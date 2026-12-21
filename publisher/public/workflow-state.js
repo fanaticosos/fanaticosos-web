@@ -52,6 +52,28 @@ export function translationProgressLine(translation, { formatElapsed } = {}) {
   return `Traduciendo al inglés${suffix}`;
 }
 
+// A finished step is not a dead button.
+//
+// The toolbar used to say "Traducción creada" and "Publicado" on controls it
+// had disabled. A grey button does not read as done, it reads as broken, and
+// it sits in the same row as the controls that still do something — so the
+// one row mixed navigation, actions and status, all looking alike.
+//
+// Done becomes a label. Blocked stays a button, because a button that is off
+// still invites the question "why", and the answer belongs beside it.
+const FINISHED_LABELS = ["Traducción creada", "Publicado"];
+
+export function dockControlState({ label, disabled }) {
+  const text = String(label ?? "").trim();
+  // A control with nothing written on it invites no press. Defaulting an
+  // unknown state to "action" would offer a button whose effect nobody can
+  // read, which is how a toolbar ends up lying about what it does.
+  if (!text) return { kind: "blocked", label: text };
+  if (FINISHED_LABELS.includes(text)) return { kind: "done", label: text };
+  if (text === "Publicando…") return { kind: "working", label: text };
+  return { kind: disabled ? "blocked" : "action", label: text };
+}
+
 export function canStartTranslation({ draft, translation, unsavedChanges = false }) {
   return Boolean(draft) && !unsavedChanges && !translation;
 }
