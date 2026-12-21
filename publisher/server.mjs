@@ -16,6 +16,7 @@ import { audioPolicyIsCurrent, ttsPolicyRevision, ttsPolicyRevisions, ttsRequest
 import { ttsPreflight } from "./lib/tts-preflight.mjs";
 import { previewErrorPage, previewPage, renderMarkdown } from "./lib/preview.mjs";
 import { articleProseDigest } from "./lib/release.mjs";
+import { publicationProblems } from "./lib/publication-checks.mjs";
 import { rebaseReusableArtifacts } from "./lib/artifact-revisions.mjs";
 import { databaseReleaseStore, filesystemReleaseStore } from "./lib/release-store.mjs";
 import { databaseDeploymentStore, filesystemDeploymentStore } from "./lib/deployment-store.mjs";
@@ -666,6 +667,8 @@ export function createPublisherServer({
         if (release.manifest?.assets?.esAudio?.sha256 !== audio.jobs?.es?.result?.sha256 || release.manifest?.assets?.enAudio?.sha256 !== audio.jobs?.en?.result?.sha256) throw new Error("Uno de los audios cambió; vuelve a crear la vista previa antes de publicar.");
         const drift = proseDrift(release.manifest?.prose, articleProseDigest({ draft, translation }));
         if (drift) throw new Error(drift);
+        const problems = publicationProblems({ draft, translation });
+        if (problems) throw new Error(problems);
         const deployment = await deploymentStore.queue({ articleId: draft.articleId, draftRevision: draft.revision, releaseJobId: release.jobId });
         await createNotification(notificationsRoot, { level: "info", event: "deployment-started", articleId: draft.articleId, message: `Publicación iniciada: ${draft.title}` }); return json(response, 202, { deployment });
       }
