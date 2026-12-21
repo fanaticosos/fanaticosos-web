@@ -58,3 +58,20 @@ test("re-queuing both locales repairs whichever entry is missing and leaves the 
     await access(join(queueRoot, english, "request.json"));
   } finally { closeDatabase(database); }
 });
+
+test("a retry rings the dispatcher even when the queue entry survived", async () => {
+  const { queueRoot, database, draft, store } = await fixture();
+  try {
+    const first = await store.queueLocale({ draft, translation: TRANSLATION, locale: "en", policyRevision: "b".repeat(64) });
+    const jobId = first.jobs.en.jobId;
+
+    // The dispatcher consumed .wake and missed this job: the entry is intact,
+    // nothing is coming for it. Keeping the entry is right; staying silent is
+    // not, or the retry is a button that does nothing.
+    await rm(join(queueRoot, ".wake"));
+
+    await store.queueLocale({ draft, translation: TRANSLATION, locale: "en", policyRevision: "b".repeat(64) });
+    await access(join(queueRoot, jobId, "request.json"));
+    await access(join(queueRoot, ".wake"));
+  } finally { closeDatabase(database); }
+});

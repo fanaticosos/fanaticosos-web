@@ -51,8 +51,12 @@ async function ensureQueuedRequest(queueRoot, jobId, request) {
   try {
     await writeRequest(queueRoot, jobId, request);
   } catch (error) {
-    // Already queued: the entry we were going to write is the entry we want.
-    if (error.code === "ENOTEMPTY" || error.code === "EEXIST") return;
+    // The entry survived but the dispatcher never saw it. Keeping the entry is
+    // right; staying silent is not, so ring the bell again.
+    if (error.code === "ENOTEMPTY" || error.code === "EEXIST") {
+      await writeFile(join(queueRoot, ".wake"), "\n", { mode: 0o600 });
+      return;
+    }
     throw error;
   }
 }
