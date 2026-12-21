@@ -103,6 +103,14 @@ input:focus, textarea:focus { border-color: #ff8a3d; box-shadow: 0 0 0 3px #ff6a
 .workflow-dock button { padding: 8px 11px; border: 1px solid #3a5871; border-radius: 7px; color: #d8e3ec; background: #102438; cursor: pointer; }
 .workflow-dock button:hover:not(:disabled), .workflow-dock button:focus-visible { border-color: #ff7b2f; color: #fff; }
 .workflow-dock button:disabled { color: #63798b; cursor: not-allowed; }
+/* Finished: a label, not a dead control. */
+.workflow-dock button[data-state="done"] { border-color: #2f6b4d; background: #11291e; color: #7fd1a0; cursor: default; font-weight: 650; }
+.workflow-dock button[data-state="done"]::before { content: "✓ "; }
+.workflow-dock button[data-state="working"] { border-color: #8a6a2f; background: #2a2113; color: #e8b34a; cursor: progress; }
+/* Navigation is not an action: quieter, and set apart from the controls. */
+.workflow-dock-links button { border-color: transparent; background: transparent; color: #8fa5b8; }
+.workflow-dock-links button:hover, .workflow-dock-links button:focus-visible { background: #102438; color: #fff; }
+.workflow-dock-links { border-right: 1px solid #24364a; padding-right: 12px; margin-right: 4px; }
 .workflow-dock .dock-publish:not(:disabled) { border-color: #ff6a13; background: #ff6a13; color: #fff; font-weight: 850; }
 .workflow-anchor { scroll-margin-top: 88px; }
 .drop-zone { place-items: center; padding: 28px; border: 1px dashed #42617d; border-radius: 10px; color: #b9cad7; background: #0a1622; cursor: pointer; }

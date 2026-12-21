@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { audioActionLabel, canStartTranslation, deploymentStateForRevision, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
+import { audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
 
 test("audio buttons say generate until that language has an accepted audio", () => {
   assert.equal(audioActionLabel("es", false), "Generar audio en español");
@@ -69,4 +69,22 @@ test("a running translation says which batch it is on", () => {
   assert.match(running(undefined), /12m 30s/);
   assert.match(translationProgressLine({ status: "queued", createdAt: "x" }, { formatElapsed: elapsed }), /^En cola/);
   assert.doesNotMatch(translationProgressLine({ status: "running" }), /undefined/);
+});
+
+test("a finished step is a label, not a dead button", () => {
+  // These two sat in the toolbar as greyed-out buttons. Grey reads as broken.
+  assert.deepEqual(dockControlState({ label: "Traducción creada", disabled: true }), { kind: "done", label: "Traducción creada" });
+  assert.deepEqual(dockControlState({ label: "Publicado", disabled: true }), { kind: "done", label: "Publicado" });
+
+  // Work in flight is its own thing: neither done nor pressable.
+  assert.equal(dockControlState({ label: "Publicando…", disabled: true }).kind, "working");
+
+  // Blocked stays a button: it still invites the question why.
+  assert.equal(dockControlState({ label: "Publicar", disabled: true }).kind, "blocked");
+  assert.equal(dockControlState({ label: "Publicar", disabled: false }).kind, "action");
+  assert.equal(dockControlState({ label: "Reintentar publicación", disabled: false }).kind, "action");
+
+  // Done wins over disabled either way, and nothing throws on an empty label.
+  assert.equal(dockControlState({ label: "Publicado", disabled: false }).kind, "done");
+  assert.equal(dockControlState({}).kind, "blocked");
 });
