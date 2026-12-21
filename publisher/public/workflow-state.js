@@ -60,7 +60,7 @@ export function translationProgressLine(translation, { formatElapsed } = {}) {
 // one knows only one of five things about itself.
 export const PUBLISH_STEPS = [
   { id: "draft", label: "Borrador" },
-  { id: "translation", label: "Ingles" },
+  { id: "translation", label: "Inglés" },
   { id: "audio", label: "Audio" },
   { id: "publish", label: "Publicado" },
 ];
