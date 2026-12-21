@@ -1,0 +1,25 @@
+[Unit]
+Description=Sweep the Fanaticosos publisher job queue even when no wake arrives
+
+# The path unit is the fast path: a job queued now is dispatched now. This is
+# the safety net under it.
+#
+# The dispatcher consumes the wake file before it scans, so that a job queued
+# mid-scan recreates it and earns another run. The cost of that ordering is
+# that a dispatcher killed mid-scan leaves the queue with no wake file and
+# nobody coming, until someone happens to queue something else. A publisher
+# that silently stops working is the failure this whole system keeps making,
+# so it gets a sweep that does not depend on any file existing.
+#
+# An idle sweep walks six empty globs and exits.
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+RandomizedDelaySec=5s
+AccuracySec=5s
+Persistent=true
+Unit=fanaticosos-publisher-dispatcher.service
+
+[Install]
+WantedBy=timers.target

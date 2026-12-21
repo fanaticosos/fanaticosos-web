@@ -214,3 +214,21 @@ test("Game Center automation reuses only proposals based on the current publishe
     await rm(releasesRoot, { recursive: true, force: true });
   }
 });
+
+test("the dispatcher sweeps on a timer, not only when a wake file appears", async () => {
+  const dispatcher = await readFile(new URL("../../deploy/publisher/fanaticosos-publisher-dispatcher", import.meta.url), "utf8");
+  const scanStart = dispatcher.indexOf("shopt -s nullglob");
+  const wakeRemoval = dispatcher.indexOf('rm -f -- "$queue_root/.wake"');
+  assert.ok(wakeRemoval !== -1, "the dispatcher consumes the wake file");
+  assert.ok(wakeRemoval < scanStart,
+    "the wake file is consumed before the scan, so a job queued mid-scan earns another dispatch");
+  assert.equal(dispatcher.indexOf('rm -f -- "$queue_root/.wake"', wakeRemoval + 1), -1,
+    "it is consumed once, not again at the end");
+
+  // Consuming it first means a dispatcher killed mid-scan leaves no wake file
+  // and nobody coming. The timer is what stops that from being silent.
+  const timer = await readFile(new URL("../../deploy/systemd/fanaticosos-publisher-dispatcher.timer", import.meta.url), "utf8");
+  assert.match(timer, /OnUnitInactiveSec=1min/);
+  assert.match(timer, /Persistent=true/);
+  assert.match(timer, /Unit=fanaticosos-publisher-dispatcher\.service/);
+});
