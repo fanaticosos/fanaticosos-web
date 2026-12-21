@@ -1,5 +1,5 @@
 import { generateSeoPreview } from "/seo.js";
-import { audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
+import { audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
 import { narrationScriptFromMarkdown } from "/narration-from-markdown.js";
 
 const form = document.querySelector("#article-form");
@@ -92,6 +92,7 @@ let hasUnsavedChanges = false;
 let translationNeedsConfirmation = false;
 let translationSourceChangedSinceReview = false;
 let latestAudioStatus = null;
+let latestTranslationStatus = null;
 let latestReleaseStatus = null;
 
 function markSaved() {
@@ -122,7 +123,30 @@ function applyDockState(button, state) {
   button.setAttribute("aria-disabled", String(state.kind !== "action"));
 }
 
+const publishStepsList = document.querySelector("#publish-steps");
+const STEP_WORDS = { done: "hecho", now: "en este paso", working: "en curso", failed: "con error", later: "pendiente" };
+
+function renderPublishSteps() {
+  const steps = publishSteps({
+    hasDraft: Boolean(current),
+    translationStatus: latestTranslationStatus,
+    audioStatus: latestAudioStatus,
+    publishedRevision: latestPublished.articleId === current?.articleId ? latestPublished.state?.revision : null,
+    savedRevision: current?.revision,
+  });
+  publishStepsList.replaceChildren(...steps.map((step) => {
+    const item = document.createElement("li");
+    item.dataset.kind = step.kind;
+    item.textContent = step.label;
+    // The shape alone must not carry the meaning: say it in words too.
+    item.setAttribute("aria-label", `${step.label}: ${STEP_WORDS[step.kind]}`);
+    if (step.kind === "now") item.setAttribute("aria-current", "step");
+    return item;
+  }));
+}
+
 function syncWorkflowDock() {
+  renderPublishSteps();
   dockSave.disabled = document.querySelector("#save-draft").disabled;
 
   const translateLabel = translationNeedsConfirmation ? "Revisar inglés" : generateEnglish.textContent;
@@ -355,6 +379,7 @@ function setFields(draft) {
   translationNeedsConfirmation = false;
   translationSourceChangedSinceReview = false;
   latestAudioStatus = null;
+  latestTranslationStatus = null;
   latestReleaseStatus = null;
   workflowState.textContent = draft ? "Borrador guardado · puedes generar el audio español y crear la traducción cuando quieras." : "Guarda un borrador válido para comenzar.";
   englishResult.hidden = true;
@@ -631,6 +656,7 @@ async function pollTranslation() {
   try {
     const { translation } = await request(`/api/drafts/${articleId}/translation`);
     if (current?.articleId !== articleId) return null;
+    latestTranslationStatus = translation?.status ?? null;
     if (!translation) {
       translationNeedsConfirmation = false;
       translationSourceChangedSinceReview = false;

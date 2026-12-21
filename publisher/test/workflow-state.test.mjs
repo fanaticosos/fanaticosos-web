@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
+import { audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
 
 test("audio buttons say generate until that language has an accepted audio", () => {
   assert.equal(audioActionLabel("es", false), "Generar audio en español");
@@ -87,4 +87,37 @@ test("a finished step is a label, not a dead button", () => {
   // Done wins over disabled either way, and nothing throws on an empty label.
   assert.equal(dockControlState({ label: "Publicado", disabled: false }).kind, "done");
   assert.equal(dockControlState({}).kind, "blocked");
+});
+
+test("the step bar says where you are, and only one step is now", () => {
+  const kinds = (input) => Object.fromEntries(publishSteps(input).map((s) => [s.id, s.kind]));
+
+  // Nothing yet: the first step is the one you are on, the rest wait.
+  assert.deepEqual(kinds({}), { draft: "now", translation: "later", audio: "later", publish: "later" });
+
+  // Saved: the front moves one along, never further.
+  assert.deepEqual(kinds({ hasDraft: true }),
+    { draft: "done", translation: "now", audio: "later", publish: "later" });
+
+  // Work in flight is its own mark, and it still holds the front.
+  assert.deepEqual(kinds({ hasDraft: true, translationStatus: "running" }),
+    { draft: "done", translation: "working", audio: "later", publish: "later" });
+  assert.deepEqual(kinds({ hasDraft: true, translationStatus: "failed" }),
+    { draft: "done", translation: "failed", audio: "later", publish: "later" });
+
+  // Published is done only when what is live is what is saved. Revision 2
+  // saved over a published revision 1 puts you back on the last step.
+  assert.equal(kinds({ hasDraft: true, translationStatus: "completed", audioStatus: "completed", savedRevision: 2, publishedRevision: 1 }).publish, "now");
+  assert.equal(kinds({ hasDraft: true, translationStatus: "completed", audioStatus: "completed", savedRevision: 2, publishedRevision: 2 }).publish, "done");
+
+  // Audio gone stale is not done, so the front comes back to it even though
+  // a later step once finished.
+  assert.deepEqual(kinds({ hasDraft: true, translationStatus: "completed", audioStatus: "stale", savedRevision: 2, publishedRevision: 2 }),
+    { draft: "done", translation: "done", audio: "now", publish: "later" });
+
+  // Exactly one step is ever the front.
+  for (const input of [{}, { hasDraft: true }, { hasDraft: true, translationStatus: "completed" }]) {
+    const fronts = publishSteps(input).filter((s) => ["now", "working", "failed"].includes(s.kind));
+    assert.equal(fronts.length, 1);
+  }
 });
