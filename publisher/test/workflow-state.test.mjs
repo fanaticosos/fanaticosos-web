@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
+import { activeStep, reachableSteps, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
 
 test("audio buttons say generate until that language has an accepted audio", () => {
   assert.equal(audioActionLabel("es", false), "Generar audio en español");
@@ -155,4 +155,40 @@ test("the last step waits for the answer instead of claiming work is left", () =
   assert.equal(kind({ ...done, publishedRevision: null }), "now");
   // Not knowing never turns an already-done step into a question.
   assert.equal(kind({ ...done, publishedRevision: 6, publicationKnown: false }), "done");
+});
+
+test("one step on screen, and only the ones reached can be revisited", () => {
+  const steps = (input) => publishSteps(input);
+  const start = steps({});
+  const saved = steps({ hasDraft: true });
+  const translated = steps({ hasDraft: true, translationStatus: "completed" });
+
+  // Nothing done yet: only the first step exists to look at.
+  assert.deepEqual(reachableSteps(start), ["draft"]);
+  assert.equal(activeStep(start, null), "draft");
+
+  // A finished step stays open behind you; the one after it is as far as you go.
+  assert.deepEqual(reachableSteps(saved), ["draft", "translation"]);
+  assert.deepEqual(reachableSteps(translated), ["draft", "translation", "audio"]);
+
+  // Default is where the work actually is, not where you last were.
+  assert.equal(activeStep(saved, null), "translation");
+  assert.equal(activeStep(translated, null), "audio");
+
+  // Looking back at a finished step holds.
+  assert.equal(activeStep(translated, "draft"), "draft");
+
+  // A choice the work has moved past is dropped rather than stranding the
+  // page: asking for audio before the translation exists lands on the front.
+  assert.equal(activeStep(saved, "audio"), "translation");
+  assert.equal(activeStep(start, "publish"), "draft");
+
+  // Everything done: the last step is the front, and all of them are open.
+  const done = steps({ hasDraft: true, translationStatus: "completed", audioStatus: "completed", savedRevision: 2, publishedRevision: 2 });
+  assert.deepEqual(reachableSteps(done), ["draft", "translation", "audio", "publish"]);
+  assert.equal(activeStep(done, null), "publish");
+
+  // An unknown choice is ignored, never shown.
+  assert.equal(activeStep(saved, "inventado"), "translation");
+  assert.equal(activeStep([], null), null);
 });

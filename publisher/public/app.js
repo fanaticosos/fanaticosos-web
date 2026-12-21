@@ -1,5 +1,5 @@
 import { generateSeoPreview } from "/seo.js";
-import { audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
+import { activeStep, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, reachableSteps, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
 import { narrationScriptFromMarkdown } from "/narration-from-markdown.js";
 
 const form = document.querySelector("#article-form");
@@ -128,6 +128,20 @@ function applyDockState(button, state) {
 }
 
 const publishStepsList = document.querySelector("#publish-steps");
+let chosenStep = null;
+
+// Showing one step is hiding the others, and the parts that belong to no step
+// (the SEO panel, the workflow explanation) stay where they are.
+function showOnlyStep(step) {
+  for (const element of document.querySelectorAll("[data-step]")) {
+    const mine = element.dataset.step === step;
+    element.classList.toggle("step-hidden", !mine);
+    // Hiding a control must also take it out of the tab order, or the page
+    // still leads a keyboard through panels nobody can see.
+    if (element.tagName === "BUTTON") element.tabIndex = mine ? 0 : -1;
+  }
+  document.querySelector("#workflow-section")?.classList.toggle("step-empty", !document.querySelector(`[data-step="${step}"]:not(#article-section):not(#image-section)`));
+}
 const STEP_WORDS = { done: "hecho", now: "en este paso", working: "en curso", failed: "con error", later: "pendiente" };
 
 function renderPublishSteps() {
@@ -140,15 +154,31 @@ function renderPublishSteps() {
     savedRevision: truth.savedRevision,
     publicationKnown: truth.state !== "checking",
   });
+  const reachable = reachableSteps(steps);
+  const active = activeStep(steps, chosenStep);
+  chosenStep = active;
   publishStepsList.replaceChildren(...steps.map((step) => {
     const item = document.createElement("li");
     item.dataset.kind = step.kind;
-    item.textContent = step.label;
-    // The shape alone must not carry the meaning: say it in words too.
-    item.setAttribute("aria-label", `${step.label}: ${STEP_WORDS[step.kind]}`);
-    if (step.kind === "now") item.setAttribute("aria-current", "step");
+    const open = reachable.includes(step.id);
+    if (open) {
+      // A reachable step is how you get back to it; an unreached one is not a
+      // control, because there would be nothing behind it.
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = step.label;
+      button.setAttribute("aria-label", `${step.label}: ${STEP_WORDS[step.kind]}`);
+      button.addEventListener("click", () => { chosenStep = step.id; renderPublishSteps(); });
+      item.append(button);
+    } else {
+      item.textContent = step.label;
+      item.setAttribute("aria-label", `${step.label}: ${STEP_WORDS[step.kind]}`);
+    }
+    if (step.id === active) item.setAttribute("aria-current", "step");
+    item.dataset.active = String(step.id === active);
     return item;
   }));
+  showOnlyStep(active);
 }
 
 function syncWorkflowDock() {
@@ -384,6 +414,8 @@ function setFields(draft) {
   generateEnglish.disabled = !canStartTranslation({ draft });
   translationNeedsConfirmation = false;
   translationSourceChangedSinceReview = false;
+  // A new article starts at its own beginning, not wherever the last one was.
+  chosenStep = null;
   latestPublished = { articleId: null, state: null, known: false };
   latestAudioStatus = null;
   latestTranslationStatus = null;
