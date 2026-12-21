@@ -246,15 +246,14 @@ test("the admin can say whether anything is pulling the queue", async () => {
   // All three things that answer "is it stuck" have to be reported.
   assert.match(helper, /fanaticosos-publisher-dispatcher\.path/);
   assert.match(helper, /fanaticosos-publisher-dispatcher\.timer/);
-  assert.match(helper, /WAITING_TOTAL=/);
+  assert.match(helper, /ENTRY_TOTAL=/);
 
-  // A directory in the queue is not the same as a job waiting: the dispatcher
-  // skips entries whose job already exists, and those are sometimes left
-  // behind. The first run of this command found one 69 days old for an
-  // article that had published fine. The status must use the same test the
-  // dispatcher does, or it cries wolf.
-  assert.match(helper, /\[\[ -e "\$jobs_root\/\$name" \]\]/);
-  assert.match(helper, /LEFTOVER_TOTAL=/);
+  // A directory in the queue does not prove a job is waiting, and this
+  // command cannot tell the two apart yet: the 69-day-old entry it found
+  // belongs to an article that published fine. It must therefore not claim
+  // to know, only report the age and say what to check.
+  assert.match(helper, /either stuck or never cleaned up/);
+  assert.doesNotMatch(helper, /LEFTOVER_TOTAL=/);
 
   // A path unit or sweep timer that is not listening must fail the command,
   // not sit quietly in the output waiting to be noticed.
