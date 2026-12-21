@@ -39,6 +39,24 @@ async function writeRequest(queueRoot, jobId, request) {
   } catch (error) { await rm(temporary, { recursive: true, force: true }); throw error; }
 }
 
+// A job admitted to the database but missing from the queue is invisible to
+// the dispatcher and stays "queued" forever. Asking for it again does not
+// help, because the database returns the job that already exists and the
+// caller used to skip writing anything. Writing the request for whichever job
+// the database actually returned is what makes a retry mean something.
+//
+// Re-queuing a job the dispatcher already moved is harmless: it skips any job
+// whose directory is in the jobs root, so the stray entry is ignored.
+async function ensureQueuedRequest(queueRoot, jobId, request) {
+  try {
+    await writeRequest(queueRoot, jobId, request);
+  } catch (error) {
+    // Already queued: the entry we were going to write is the entry we want.
+    if (error.code === "ENOTEMPTY" || error.code === "EEXIST") return;
+    throw error;
+  }
+}
+
 async function sha256(path) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
@@ -72,9 +90,10 @@ export function databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoo
       const jobIds = { es: `tts-es-${article}-r${draft.revision}-${randomUUID().slice(0, 8)}`, en: `tts-en-${article}-r${draft.revision}-${randomUUID().slice(0, 8)}` };
       const state = queueDatabaseAudio(database, { draft, requests, policyRevision, jobIds, workflow });
       for (const locale of ["es", "en"]) {
-        if (state.jobs[locale].jobId !== jobIds[locale]) continue;
-        try { await writeRequest(queueRoot, jobIds[locale], requests[locale]); }
-        catch (error) { failDatabaseAudio(database, jobIds[locale], "audio request could not be queued"); throw error; }
+        const job = state.jobs[locale];
+        if (job.status !== "queued") continue;
+        try { await ensureQueuedRequest(queueRoot, job.jobId, requests[locale]); }
+        catch (error) { failDatabaseAudio(database, job.jobId, "audio request could not be queued"); throw error; }
       }
       return readDatabaseAudioState(database, draft.articleId);
     },
@@ -82,9 +101,10 @@ export function databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoo
       const request = ttsRequestForLocale(draft, translation, locale);
       const jobId = `tts-${locale}-${draft.articleId.replaceAll("-", "")}-r${draft.revision}-${randomUUID().slice(0, 8)}`;
       const state = queueDatabaseAudioLocale(database, { draft, request, locale, policyRevision, jobId });
-      if (state.jobs[locale].jobId === jobId) {
-        try { await writeRequest(queueRoot, jobId, request); }
-        catch (error) { failDatabaseAudio(database, jobId, "audio request could not be queued"); throw error; }
+      const job = state.jobs[locale];
+      if (job.status === "queued") {
+        try { await ensureQueuedRequest(queueRoot, job.jobId, request); }
+        catch (error) { failDatabaseAudio(database, job.jobId, "audio request could not be queued"); throw error; }
       }
       return readDatabaseAudioState(database, draft.articleId);
     },
