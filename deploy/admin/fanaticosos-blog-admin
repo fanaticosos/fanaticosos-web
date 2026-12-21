@@ -1959,16 +1959,33 @@ command_dispatcher_status() {
     echo "WAKE=absent"
   fi
 
+  # A directory in the queue does not mean a job is waiting. The dispatcher
+  # skips any entry whose job already exists under jobs_root, and the entry
+  # is sometimes left behind afterwards; the first run of this command found
+  # one 69 days old for an article that had published fine back in October.
+  # Reporting that as queued is a false alarm, and a false alarm in a stuck
+  # job detector is worse than no detector: it teaches you to ignore it. So
+  # the same test the dispatcher uses decides which of the two an entry is.
   waiting=0
+  local leftover=0
+  local name
+  local age
   shopt -s nullglob
   for entry in "$queue_root"/*; do
     [[ -d "$entry" && ! -L "$entry" ]] || continue
-    waiting=$(( waiting + 1 ))
-    printf 'QUEUED=%s age=%ss\n' "$(basename "$entry")" \
-      "$(( $(date +%s) - $(stat -c %Y "$entry") ))"
+    name="$(basename "$entry")"
+    age="$(( $(date +%s) - $(stat -c %Y "$entry") ))"
+    if [[ -e "$jobs_root/$name" ]]; then
+      leftover=$(( leftover + 1 ))
+      printf 'LEFTOVER=%s age=%ss\n' "$name" "$age"
+    else
+      waiting=$(( waiting + 1 ))
+      printf 'WAITING=%s age=%ss\n' "$name" "$age"
+    fi
   done
   shopt -u nullglob
-  echo "QUEUED_TOTAL=$waiting"
+  echo "WAITING_TOTAL=$waiting"
+  echo "LEFTOVER_TOTAL=$leftover"
 
   # A path unit that is not listening is the failure that hides; say so loudly
   # rather than leaving it to be read off the lines above.
