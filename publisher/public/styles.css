@@ -103,6 +103,18 @@ input:focus, textarea:focus { border-color: #ff8a3d; box-shadow: 0 0 0 3px #ff6a
 .workflow-dock button { padding: 8px 11px; border: 1px solid #3a5871; border-radius: 7px; color: #d8e3ec; background: #102438; cursor: pointer; }
 .workflow-dock button:hover:not(:disabled), .workflow-dock button:focus-visible { border-color: #ff7b2f; color: #fff; }
 .workflow-dock button:disabled { color: #63798b; cursor: not-allowed; }
+/* Where am I: four stages, always in the same place, in order. */
+.publish-steps { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 0; padding: 0; list-style: none; counter-reset: paso; }
+.publish-steps li { counter-increment: paso; display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 7px; border: 1px solid #2b4257; border-radius: 999px; color: #7c93a6; font-size: 13px; }
+.publish-steps li::before { content: counter(paso); display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: #1b2f42; color: #93aabd; font-size: 11px; font-weight: 700; }
+.publish-steps li[data-kind="done"] { border-color: #2f6b4d; color: #7fd1a0; }
+.publish-steps li[data-kind="done"]::before { content: "✓"; background: #2f6b4d; color: #eafff3; }
+.publish-steps li[data-kind="now"] { border-color: #ff6a13; background: #2a1708; color: #ffb27a; font-weight: 700; }
+.publish-steps li[data-kind="now"]::before { background: #ff6a13; color: #fff; }
+.publish-steps li[data-kind="working"] { border-color: #8a6a2f; color: #e8b34a; }
+.publish-steps li[data-kind="working"]::before { content: "…"; background: #8a6a2f; color: #fff; }
+.publish-steps li[data-kind="failed"] { border-color: #8a3030; color: #f08a8a; }
+.publish-steps li[data-kind="failed"]::before { content: "!"; background: #8a3030; color: #fff; }
 /* Finished: a label, not a dead control. */
 .workflow-dock button[data-state="done"] { border-color: #2f6b4d; background: #11291e; color: #7fd1a0; cursor: default; font-weight: 650; }
 .workflow-dock button[data-state="done"]::before { content: "✓ "; }

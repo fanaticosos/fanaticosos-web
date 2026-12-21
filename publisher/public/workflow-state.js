@@ -52,6 +52,51 @@ export function translationProgressLine(translation, { formatElapsed } = {}) {
   return `Traduciendo al inglés${suffix}`;
 }
 
+// Where am I in the publication?
+//
+// The page is one long scroll in which every stage is on screen at once,
+// including the ones that cannot be done yet, so nothing says which stage
+// you are actually on. These four are the real stages, in order, and each
+// one knows only one of five things about itself.
+export const PUBLISH_STEPS = [
+  { id: "draft", label: "Borrador" },
+  { id: "translation", label: "Ingles" },
+  { id: "audio", label: "Audio" },
+  { id: "publish", label: "Publicado" },
+];
+
+function rawStep(status) {
+  if (status === "completed") return "done";
+  if (status === "failed") return "failed";
+  if (status === "queued" || status === "running") return "working";
+  return "todo";
+}
+
+export function publishSteps({ hasDraft, translationStatus, audioStatus, publishedRevision, savedRevision } = {}) {
+  const raw = {
+    draft: hasDraft ? "done" : "todo",
+    translation: rawStep(translationStatus),
+    audio: rawStep(audioStatus),
+    // Published is only done when what is live is what is saved. Publishing
+    // an older revision and calling the step finished is the lie the
+    // publication bar was built to stop telling.
+    publish: publishedRevision && publishedRevision === savedRevision ? "done" : "todo",
+  };
+  // Nothing past the front reads as done, even when it once finished. With
+  // the audio gone stale over a published revision 2, revision 2 really is
+  // live — but there is still work to do before it is right, and a green
+  // last step would say otherwise. What is live is stated separately, by
+  // the publication bar above, so the two never have to say it twice.
+  let passedTheFront = false;
+  return PUBLISH_STEPS.map(({ id, label }) => {
+    const kind = raw[id];
+    if (passedTheFront) return { id, label, kind: "later" };
+    if (kind === "done") return { id, label, kind };
+    passedTheFront = true;
+    return { id, label, kind: kind === "todo" ? "now" : kind };
+  });
+}
+
 // A finished step is not a dead button.
 //
 // The toolbar used to say "Traducción creada" and "Publicado" on controls it
