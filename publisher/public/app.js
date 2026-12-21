@@ -1,5 +1,5 @@
 import { generateSeoPreview } from "/seo.js";
-import { audioActionLabel, canStartTranslation, deploymentStateForRevision, publicationTruth, publicationTruthMessage } from "/workflow-state.js";
+import { audioActionLabel, canStartTranslation, deploymentStateForRevision, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
 import { narrationScriptFromMarkdown } from "/narration-from-markdown.js";
 
 const form = document.querySelector("#article-form");
@@ -216,8 +216,7 @@ function showSpanishAudioProgress(audio) {
 function showTranslationProgress(translation) {
   stopTranslationClock();
   const update = () => {
-    const phase = translation.status === "queued" ? "En cola" : "Traduciendo al inglés";
-    workflowState.textContent = `${phase} · ${formatElapsed(translation.createdAt)} transcurridos · puedes cerrar esta página.`;
+    workflowState.textContent = `${translationProgressSentence(translation, { formatElapsed })} · puedes cerrar esta página.`;
   };
   update();
   translationClockTimer = setInterval(update, 1000);

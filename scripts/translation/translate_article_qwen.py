@@ -8,6 +8,7 @@ import json
 import os
 import re
 import unicodedata
+import uuid
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 from pathlib import Path
@@ -90,6 +91,38 @@ def glossary_term_occurs(source_term: str, source_text: str) -> bool:
         ):
             return True
     return False
+
+
+def write_progress(path: "Path | None", *, stage: str, total_batches: int, completed_batches: int) -> None:
+    """Publish how far the job has got, for the editor to show.
+
+    A translation is one long silence: twenty minutes with nothing on screen
+    but a spinner, and no way to tell a slow job from a stuck one. The journal
+    has had the detail since 2026-12-17, but only root can read it.
+
+    This carries counts alone. The article's prose never goes in: anyone who
+    can reach the job directory could read the file, and nothing here needs
+    the text to say how far along it is.
+
+    Written atomically and never fatal: a job must not die because its
+    progress file could not be written.
+    """
+    if path is None:
+        return
+    value = {
+        "schemaVersion": 1,
+        "stage": stage,
+        "totalBatches": total_batches,
+        "completedBatches": completed_batches,
+        "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+    try:
+        temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.saving")
+        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.chmod(temporary, 0o600)
+        temporary.replace(path)
+    except OSError:
+        pass
 
 
 def create_batches(
@@ -359,6 +392,7 @@ def translate_request(
     configuration_version: str,
     max_batch_characters: int,
     max_model_calls: int = 0,
+    progress_path: Path | None = None,
 ) -> dict[str, Any]:
     normalized = validate_translation_request(request)
     if not isinstance(glossary.get("version"), int) or glossary["version"] < 1:
@@ -420,6 +454,7 @@ def translate_request(
         return batch_translations
 
     translated: list[dict[str, str]] = []
+    write_progress(progress_path, stage="translating", total_batches=len(batches), completed_batches=0)
     for batch_number, batch in enumerate(batches, start=1):
         batch_characters = sum(len(segment["text"]) for segment in batch)
         print(
@@ -428,6 +463,8 @@ def translate_request(
             flush=True,
         )
         translated.extend(translate_batch(batch))
+        write_progress(progress_path, stage="translating", total_batches=len(batches), completed_batches=batch_number)
+    write_progress(progress_path, stage="assembling", total_batches=len(batches), completed_batches=len(batches))
 
     result = {
         "schemaVersion": 1,
@@ -470,6 +507,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--context", type=int, default=16_384)
     parser.add_argument("--output-tokens", type=int, default=6_144)
     parser.add_argument("--max-batch-characters", type=int, default=20_000)
+    parser.add_argument("--progress", type=Path, default=None)
     return parser.parse_args()
 
 
@@ -514,6 +552,7 @@ def main() -> None:
                 configuration_version=args.configuration_version,
                 max_batch_characters=args.max_batch_characters,
                 max_model_calls=args.max_model_calls,
+                progress_path=args.progress,
             )
             print(f"Model calls used: {server.calls}", flush=True)
     except Exception as error:

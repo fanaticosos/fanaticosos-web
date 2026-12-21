@@ -13,6 +13,7 @@ import { markdownToNarrationScript, normalizeNarrationScript, plainNarrationText
 import {
   queueTranslation, readTranslationState, reconcileTranslations, renderEnglish,
   translationRequestForDraft, translationSourceRevision, updateTranslationResult, writeTranslationRequest,
+  readTranslationProgress,
 } from "./translation-jobs.mjs";
 import { RUNNING_TRANSLATION_TIMEOUT_MS } from "./translation-timeouts.mjs";
 
@@ -51,7 +52,17 @@ export function databaseTranslationStore({ database, queueRoot, jobsRoot, artifa
       catch (error) { failDatabaseTranslation(database, jobId, "translation request could not be queued"); throw error; }
       return state;
     },
-    async read(articleId) { return readDatabaseTranslationState(database, articleId); },
+    async read(articleId) {
+      const state = readDatabaseTranslationState(database, articleId);
+      // Worker progress lives beside the job on disk; SQLite records only
+      // admission, lease and terminal states. Attach it while the job runs so
+      // the editor can show batch 3 of 4 instead of twenty silent minutes.
+      if (["queued", "running"].includes(state.status) && state.jobId) {
+        const progress = await readTranslationProgress(jobsRoot, state.jobId);
+        if (progress) state.progress = progress;
+      }
+      return state;
+    },
     async update(articleId, revision, result, draft) {
       if (draft.articleId !== articleId || draft.revision !== revision) throw new Error("English translation is stale for this draft");
       const previous = readDatabaseTranslationState(database, articleId);

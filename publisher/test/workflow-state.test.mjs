@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { audioActionLabel, canStartTranslation, deploymentStateForRevision, publicationTruth, publicationTruthMessage } from "../public/workflow-state.js";
+import { audioActionLabel, canStartTranslation, deploymentStateForRevision, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
 
 test("audio buttons say generate until that language has an accepted audio", () => {
   assert.equal(audioActionLabel("es", false), "Generar audio en español");
@@ -51,4 +51,22 @@ test("the publication truth names the live revision against the saved one", () =
   }
 
   assert.equal(publicationTruth({ draft: null, published: completed(4) }).state, "no-draft");
+});
+
+test("a running translation says which batch it is on", () => {
+  const elapsed = () => "12m 30s";
+  const running = (progress) => translationProgressLine({ status: "running", createdAt: "2026-12-21T10:00:00Z", progress }, { formatElapsed: elapsed });
+
+  assert.match(running({ schemaVersion: 1, stage: "translating", totalBatches: 4, completedBatches: 0 }), /bloque 1 de 4/);
+  assert.match(running({ schemaVersion: 1, stage: "translating", totalBatches: 4, completedBatches: 2 }), /bloque 3 de 4/);
+  // The last batch must read as 4 of 4, never 5 of 4.
+  assert.match(running({ schemaVersion: 1, stage: "translating", totalBatches: 4, completedBatches: 4 }), /bloque 4 de 4/);
+  assert.match(running({ schemaVersion: 1, stage: "assembling", totalBatches: 4, completedBatches: 4 }), /Ensamblando/);
+
+  // A job older than this code, or one whose progress file has not landed,
+  // falls back to the clock instead of breaking.
+  assert.match(running(undefined), /Traduciendo al inglés/);
+  assert.match(running(undefined), /12m 30s/);
+  assert.match(translationProgressLine({ status: "queued", createdAt: "x" }, { formatElapsed: elapsed }), /^En cola/);
+  assert.doesNotMatch(translationProgressLine({ status: "running" }), /undefined/);
 });

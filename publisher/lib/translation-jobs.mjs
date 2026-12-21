@@ -131,6 +131,42 @@ export async function queueTranslation({ draft, queueRoot, statesRoot, workflow 
   }
 }
 
+const PROGRESS_STAGES = ["translating", "assembling"];
+
+// How far a running translation has got, as the worker left it beside the job.
+//
+// Counts only, and every field checked: the file sits in a job directory and
+// nothing in it is trusted enough to reach the editor unexamined. A missing or
+// malformed file is simply no progress, never an error — the state has to keep
+// working when the worker is older than the publisher, or newer.
+export function sanitizeTranslationProgress(progress) {
+  if (
+    progress?.schemaVersion !== 1
+    || !PROGRESS_STAGES.includes(progress.stage)
+    || !Number.isInteger(progress.totalBatches)
+    || !Number.isInteger(progress.completedBatches)
+    || progress.totalBatches <= 0
+    || progress.completedBatches < 0
+    || progress.completedBatches > progress.totalBatches
+  ) return null;
+  return {
+    schemaVersion: 1,
+    stage: progress.stage,
+    totalBatches: progress.totalBatches,
+    completedBatches: progress.completedBatches,
+    ...(typeof progress.updatedAt === "string" ? { updatedAt: progress.updatedAt } : {}),
+  };
+}
+
+export async function readTranslationProgress(jobsRoot, jobId) {
+  try {
+    return sanitizeTranslationProgress(JSON.parse(await readFile(join(jobsRoot, jobId, "progress.json"), "utf8")));
+  } catch (error) {
+    if (error.code !== "ENOENT" && error.name !== "SyntaxError") throw error;
+    return null;
+  }
+}
+
 export async function readTranslationState(statesRoot, articleId) {
   return JSON.parse(await readFile(join(statesRoot, `${articleId}.json`), "utf8"));
 }
