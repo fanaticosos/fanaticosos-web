@@ -119,3 +119,47 @@ test("backup and restore are verified, private, and refuse overwrites", async ()
   closeDatabase(restoredDatabase);
   await assert.rejects(restoreVerifiedBackup(backupPath, restoredPath), /refusing to overwrite/);
 });
+
+test("a job's own row says whether anyone is coming for it", async () => {
+  const { jobStatus } = await import("../lib/database-admin.mjs");
+  const { initializeDatabase } = await import("../lib/database-admin.mjs");
+  const { openDatabase, closeDatabase } = await import("../lib/database.mjs");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+
+  const root = await mkdtemp(join(tmpdir(), "fanaticosos-jobstatus-"));
+  const path = join(root, "publisher.sqlite");
+  try {
+    await initializeDatabase(path);
+    const database = await openDatabase(path);
+    const insert = (id, status, leaseExpiresAt) => database.prepare(`INSERT INTO jobs
+      (id, type, idempotency_key, dependency_hash, status, attempt, lease_owner, lease_expires_at, available_at, created_at)
+      VALUES (?, 'release', ?, 'hash', ?, 0, ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`)
+      .run(id, id, status, leaseExpiresAt ? "systemd" : null, leaseExpiresAt ?? null);
+
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const future = new Date(Date.now() + 600_000).toISOString();
+    insert("queued-job", "queued", null);
+    insert("live-job", "leased", future);
+    // The case that matters: still marked leased, but its worker died. It
+    // reads as busy and is in fact abandoned.
+    insert("dead-job", "leased", past);
+    insert("done-job", "completed", null);
+    closeDatabase(database);
+
+    assert.equal((await jobStatus(path, "queued-job")).verdict, "waiting");
+    assert.equal((await jobStatus(path, "live-job")).verdict, "running");
+    assert.equal((await jobStatus(path, "dead-job")).verdict, "abandoned");
+    assert.equal((await jobStatus(path, "dead-job")).leaseExpired, true);
+    assert.equal((await jobStatus(path, "done-job")).verdict, "settled");
+
+    // The 69-day-old directory: a queue entry whose job has no row at all is
+    // litter, not a stuck job, and calling it queued is what cried wolf.
+    const missing = await jobStatus(path, "release-deadbeef-r1-deadbeef");
+    assert.equal(missing.found, false);
+    assert.equal(missing.verdict, "unknown");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -27,6 +27,41 @@ export function databaseStatus(path) {
   return { path, ...verifyDatabaseFile(path) };
 }
 
+// What the queue cannot tell you by looking at it.
+//
+// A directory sitting in the queue proves nothing on its own: the dispatcher
+// skips an entry whose job is already done and the directory is sometimes
+// left behind, so dispatcher-status found one 69 days old for an article that
+// had published fine back in October and called it queued. Only the job's own
+// row separates a job nobody came for from a directory nobody swept up.
+//
+// A lease that has run out is the third case and the one that matters most: a
+// row still marked queued or leased whose worker died. It reads as busy and
+// is in fact abandoned.
+export async function jobStatus(databasePath, jobId) {
+  const database = await openDatabase(databasePath);
+  try {
+    const row = database.prepare(`SELECT id, type, status, attempt, lease_owner, lease_expires_at,
+      heartbeat_at, error_code, error_message, created_at, finished_at FROM jobs WHERE id = ?`).get(jobId);
+    if (!row) return { jobId, found: false, verdict: "unknown" };
+    const leaseExpired = Boolean(row.lease_expires_at) && Date.parse(row.lease_expires_at) < Date.now();
+    const waiting = row.status === "queued" || row.status === "retry_wait";
+    const verdict = row.status === "completed" || row.status === "failed" || row.status === "cancelled"
+      ? "settled"
+      : row.status === "leased" && leaseExpired ? "abandoned"
+      : waiting ? "waiting" : "running";
+    return {
+      jobId, found: true, verdict, leaseExpired,
+      status: row.status, type: row.type, attempt: row.attempt,
+      leaseOwner: row.lease_owner, leaseExpiresAt: row.lease_expires_at,
+      heartbeatAt: row.heartbeat_at, errorCode: row.error_code,
+      errorMessage: row.error_message, createdAt: row.created_at, finishedAt: row.finished_at,
+    };
+  } finally {
+    closeDatabase(database);
+  }
+}
+
 export async function backupDatabase(databasePath, backupRoot, backupId) {
   if (!BACKUP_ID.test(backupId)) throw new Error("invalid database backup ID");
   const destinationPath = join(backupRoot, `${backupId}.sqlite`);

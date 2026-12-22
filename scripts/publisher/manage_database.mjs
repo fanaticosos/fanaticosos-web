@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { backupDatabase, databaseStatus, initializeDatabase, restoreDatabaseDrill } from "../../publisher/lib/database-admin.mjs";
+import { backupDatabase, databaseStatus, initializeDatabase, jobStatus, restoreDatabaseDrill } from "../../publisher/lib/database-admin.mjs";
 import { applyDraftImport, previewDraftImport } from "../../publisher/lib/draft-import.mjs";
 import { applyTranslationImport, previewTranslationImport } from "../../publisher/lib/translation-import.mjs";
 import { applyAudioImport, previewAudioImport } from "../../publisher/lib/audio-import.mjs";
@@ -34,6 +34,8 @@ async function main(argv) {
     result = await initializeDatabase(required(parsed, "--database"));
   } else if (command === "status") {
     result = databaseStatus(required(parsed, "--database"));
+  } else if (command === "job-status") {
+    result = await jobStatus(required(parsed, "--database"), required(parsed, "--job-id"));
   } else if (command === "backup") {
     result = await backupDatabase(
       required(parsed, "--database"),
