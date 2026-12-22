@@ -728,7 +728,7 @@ async function saveDraft() {
   }
   // The save above is authoritative. Follow-up status panels are useful but
   // must never turn a successful save into a false "No guardado" result.
-  const refreshes = await Promise.allSettled([refreshTtsPreflight(), refreshList(), pollTranslation(), pollAudio()]);
+  const refreshes = await Promise.allSettled([refreshTtsPreflight(), refreshList(), pollTranslation(), pollAudio(), pollDeployment()]);
   const [translationRefresh, audioRefresh] = [refreshes[2], refreshes[3]];
   if (translationRefresh.status === "fulfilled" && ["queued", "running"].includes(translationRefresh.value) && !translationTimer) translationTimer = setInterval(pollTranslation, 5000);
   if (audioRefresh.status === "fulfilled" && ["queued", "running"].includes(audioRefresh.value) && !audioTimer) audioTimer = setInterval(pollAudio, 5000);

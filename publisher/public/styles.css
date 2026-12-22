@@ -189,3 +189,6 @@ input:focus, textarea:focus { border-color: #ff8a3d; box-shadow: 0 0 0 3px #ff6a
 .blocker p { margin: 0; flex: 1 1 280px; }
 .blocker button { padding: 8px 14px; border: 0; border-radius: 7px; background: #ff6a13; color: #fff; font-weight: 750; cursor: pointer; }
 .blocker button:disabled { opacity: 0.6; cursor: progress; }
+/* Still asking is not still working. */
+.publish-steps li[data-kind="checking"] { border-color: #2b4257; color: #8fa5b8; }
+.publish-steps li[data-kind="checking"]::before { content: "?"; background: #1b2f42; color: #93aabd; }

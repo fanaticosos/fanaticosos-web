@@ -147,8 +147,10 @@ test("the last step waits for the answer instead of claiming work is left", () =
   const done = { hasDraft: true, translationStatus: "completed", audioStatus: "completed", savedRevision: 6 };
   const kind = (input) => publishSteps(input).find((s) => s.id === "publish").kind;
 
-  // Everything else finished and the answer still in flight: checking.
-  assert.equal(kind({ ...done, publishedRevision: null, publicationKnown: false }), "working");
+  // Everything else finished and the answer still in flight: checking. It is a
+  // question waiting for an answer, not work being done, so it is marked as
+  // such and never takes attention from a step that needs doing.
+  assert.equal(kind({ ...done, publishedRevision: null, publicationKnown: false }), "checking");
   // The answer arrives: revision 6 is live, so the step is done.
   assert.equal(kind({ ...done, publishedRevision: 6 }), "done");
   // The answer arrives and nothing is live: there really is work left.
@@ -253,4 +255,26 @@ test("the page follows the work instead of staying where you last looked", () =>
   const idle = publishSteps({ hasDraft: true, translationStatus: "completed" });
   assert.equal(activeStep(idle, "draft"), "draft");
   assert.equal(activeStep(idle, "translation"), "translation");
+});
+
+test("an unanswered question never masquerades as work in progress", () => {
+  const done = { hasDraft: true, translationStatus: "completed", audioStatus: "completed", savedRevision: 2 };
+  const kind = (input) => publishSteps(input).find((s) => s.id === "publish").kind;
+
+  // Saving reset what the page knew and never asked again, so the last step
+  // pulsed for ever and pulled the page onto itself.
+  assert.equal(kind({ ...done, publishedRevision: null, publicationKnown: false }), "checking");
+  assert.equal(kind({ ...done, publishedRevision: null }), "now");
+  assert.equal(kind({ ...done, publishedRevision: 2 }), "done");
+
+  // The step that needs doing keeps the attention while the answer is pending.
+  const audioPending = publishSteps({ hasDraft: true, translationStatus: "completed", audioStatus: "stale", savedRevision: 2, publicationKnown: false });
+  assert.equal(activeStep(audioPending, null), "audio");
+  assert.equal(activeStep(audioPending, "translation"), "translation");
+
+  // Real work still wins.
+  const translating = publishSteps({ hasDraft: true, translationStatus: "running", publicationKnown: false });
+  assert.equal(activeStep(translating, "draft"), "translation");
+
+  assert.match(emptyStepNote("publish", "checking"), /Comprobando/);
 });

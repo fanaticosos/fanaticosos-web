@@ -91,7 +91,7 @@ export function publishSteps({ hasDraft, translationStatus, audioStatus, publish
   };
   // While the answer is still in flight, the last step says it is checking
   // rather than claiming there is work left to do.
-  if (!publicationKnown && raw.publish === "todo") raw.publish = "working";
+  if (!publicationKnown && raw.publish === "todo") raw.publish = "checking";
   // Nothing past the front reads as done, even when it once finished. With
   // the audio gone stale over a published revision 2, revision 2 really is
   // live — but there is still work to do before it is right, and a green
@@ -153,6 +153,7 @@ export function emptyStepNote(stepId, kind) {
     draft: "El borrador está guardado.",
   };
   if (kind === "done") return done[stepId] ?? "Hecho. No hay nada que revisar aquí.";
+  if (kind === "checking") return "Comprobando qué hay publicado…";
   if (kind === "working") return "En curso. Aparecerá aquí en cuanto termine.";
   if (kind === "failed") return "Falló. El detalle está en los avisos de arriba.";
   return "Nada que hacer aquí todavía.";
@@ -165,6 +166,8 @@ export function activeStep(steps, chosen) {
   // publication, because a choice held as long as it stayed reachable — so
   // the page never followed the work forward once anything had been clicked.
   const busy = steps.find((step) => step.kind === "working" || step.kind === "failed");
+  // "checking" is a question waiting for an answer, not work being done, so it
+  // never takes attention from the step that actually needs doing.
   if (busy && busy.id !== chosen) return busy.id;
   // Otherwise a choice holds while it stays reachable, so looking back at a
   // finished step is not undone by every poll.
