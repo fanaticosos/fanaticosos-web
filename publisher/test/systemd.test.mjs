@@ -271,3 +271,35 @@ test("the admin can say whether anything is pulling the queue", async () => {
   // make the command walk the filesystem root and report nothing wrong.
   assert.match(helper, /readonly queue_root="\$publisher_data\/queue"/);
 });
+
+test("a weekly-song change validates the homepage, not the article's audio", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const deploy = await readFile(new URL("../../scripts/deployment/deploy_cloudflare_production.sh", import.meta.url), "utf8");
+  const build = await readFile(new URL("../../scripts/publisher/build_music_release.mjs", import.meta.url), "utf8");
+
+  // The song plays from Navidrome, outside the site. A music release carries
+  // the article release's manifest forward, audio and all, and used to
+  // re-download both MP3s from three domains to prove a homepage edit: 18 MB
+  // a piece, minutes on 2026-12-22 and a rolled-back publication in October.
+  assert.match(deploy, /music_release = manifest\.get\("releaseKind"\) == "music"/);
+  assert.match(deploy, /if music_release:\n        continue/);
+
+  // What it must prove instead is that the live homepage names the new song.
+  assert.match(build, /musicStreamUrl: settings\.music\.weeklySong\.streamUrl/);
+  assert.match(deploy, /expectations\["\/"\] = stream_url/);
+  assert.match(deploy, /music release manifest is missing its weekly-song stream URL/);
+  assert.match(deploy, /grep -qF -- "\$expected"/);
+
+  // Cloudflare serves the homepage a few bytes different from the built file
+  // (20169 against 20181 on 2026-12-22), so it is proved by content, never by
+  // checksum: hashing it would fail every song change and roll the site back.
+  // homepageSha256 proves the local bundle before upload, and the script
+  // already says it is not what the live page is judged by. The expectation
+  // carried to the validation loop is the stream URL, not that hash.
+  assert.doesNotMatch(deploy, /expectations\["\/"\] = homepage_checksum/);
+  assert.match(deploy, /The checksum above proves the immutable local release bundle/);
+
+  // An article publication keeps its full audio validation.
+  assert.match(deploy, /release manifest \{key\} is invalid/);
+  assert.match(deploy, /release manifest produced too few validation targets/);
+});

@@ -64,6 +64,7 @@ if manifest.get("releaseKind") == "game-center" or manifest.get("baseReleaseJobI
     selected_job_id = os.path.basename(os.path.dirname(os.path.realpath(selected)))
     if manifest.get("baseReleaseJobId") != selected_job_id:
         raise SystemExit("Release is stale; rebuild from current production content")
+music_release = manifest.get("releaseKind") == "music"
 commit = manifest.get("commit", "")
 if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
     raise SystemExit("release manifest commit is invalid")
@@ -88,9 +89,27 @@ for key in ("esAudio", "enAudio"):
     checksum = asset.get("sha256", "")
     if not path.startswith("public/audio/") or not path.endswith(".mp3") or len(checksum) != 64:
         raise SystemExit(f"release manifest {key} is invalid")
+    # A music release carries the article release's manifest forward, audio
+    # and all, but it changed none of it: the weekly song plays from
+    # Navidrome, outside the site. Validating those MP3s pulled 18 MB back
+    # down the wire three times for a homepage edit, which on 2026-12-22 took
+    # minutes and in October timed out and rolled a publication back. What a
+    # music release has to prove is that the homepage now names the new song.
+    if music_release:
+        continue
     items.append(("/" + path.removeprefix("public/"), checksum))
 for path in application.get("requiredPaths", []):
     if path not in [item[0] for item in items]: items.append((path, ""))
+expectations = {}
+if music_release:
+    stream_url = manifest.get("musicStreamUrl", "")
+    if not isinstance(stream_url, str) or not stream_url.startswith("https://"):
+        raise SystemExit("music release manifest is missing its weekly-song stream URL")
+    if "/" not in [item[0] for item in items]:
+        items.append(("/", ""))
+    expectations["/"] = stream_url
+if len(items) < 2:
+    raise SystemExit("release manifest produced too few validation targets")
 for path, checksum in items:
     if not isinstance(path, str) or not path.startswith("/"):
         raise SystemExit("release path is invalid")
@@ -110,10 +129,13 @@ for path, checksum in items:
             raise SystemExit(f"release checksum mismatch: {path}")
 print(commit)
 for path, checksum in items:
-    print(f"{path}\t{checksum}")
+    print(f"{path}\t{checksum}\t{expectations.get(path, '')}")
 PY
 )
-[[ ${#manifest_values[@]} -ge 6 ]] || stop "Release manifest validation returned too few values."
+# A music release validates the homepage alone, so the old floor of six
+# values belonged to an article publication. The count that matters is
+# enforced above, where the release kind is known.
+[[ ${#manifest_values[@]} -ge 2 ]] || stop "Release manifest validation returned too few values."
 readonly commit="${manifest_values[0]}"
 
 set -a
@@ -240,7 +262,7 @@ readonly domains=("https://fanaticosos.com" "https://www.fanaticosos.com" "https
 readonly validation_deadline=$((SECONDS + 20 * 60))
 for domain in "${domains[@]}"; do
   for item in "${manifest_values[@]:1}"; do
-    IFS=$'\t' read -r path checksum <<<"$item"
+    IFS=$'\t' read -r path checksum expected <<<"$item"
     passed=false
     # Cloudflare Pages aliases can lag behind the immutable deployment URL.
     # Wait up to two minutes per required artifact instead of accepting a
@@ -249,7 +271,10 @@ for domain in "${domains[@]}"; do
       (( SECONDS < validation_deadline )) || break
       temporary_body="$job_root/.cloudflare-body.$$"
       if curl --fail --silent --show-error --max-time 180 --output "$temporary_body" "$domain$path"; then
-        if [[ -s "$temporary_body" && ( -z "$checksum" || "$(sha256sum "$temporary_body" | cut -d' ' -f1)" == "$checksum" ) ]]; then passed=true; fi
+        # Cloudflare serves the homepage a few bytes different from the built
+        # file, so it is proved by what it says, not by its checksum.
+        if [[ -s "$temporary_body" && ( -z "$checksum" || "$(sha256sum "$temporary_body" | cut -d' ' -f1)" == "$checksum" ) ]] &&
+           { [[ -z "$expected" ]] || grep -qF -- "$expected" "$temporary_body"; }; then passed=true; fi
       fi
       rm -f "$temporary_body"
       [[ "$passed" == true ]] && break
