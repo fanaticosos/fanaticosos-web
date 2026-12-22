@@ -17,6 +17,7 @@
     "validate:game-center": "node scripts/validate-game-center.mjs",
     "validate:nfl-logos": "node scripts/validate-nfl-logos.mjs",
     "test:game-center": "node scripts/test-game-center.mjs",
+    "check:game-center-contract": "node scripts/check-game-center-contract.mjs",
     "test:espn-game-center": "node scripts/test-espn-game-center.mjs",
     "test:bears-schedule-verification": "node scripts/test-bears-schedule-verification.mjs",
     "update:game-center": "node scripts/update-game-center.mjs",
