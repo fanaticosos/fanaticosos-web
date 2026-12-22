@@ -657,7 +657,18 @@ export function createPublisherServer({
           readOptionalState(() => audioStore.read(releaseMatch[1])),
           draftStore.read(releaseMatch[1]),
         ]);
-        return json(response, 200, { release: releaseWithFreshness(release, audio, draft) });
+        // Until now this check ran only when the owner pressed Publish, so the
+        // page kept the button lit over a preview that could not be published
+        // and said so afterwards. On 2026-12-22 one corrected word in the
+        // English description dead-ended the publication that way: the only
+        // place to fix the English is the place that invalidates the preview.
+        // Reporting the drift here lets the page refuse up front and offer the
+        // one action that clears it.
+        const translation = await readOptionalState(() => translationStore.read(releaseMatch[1]));
+        const drift = release?.status === "completed" && translation?.status === "completed"
+          ? proseDrift(release.manifest?.prose, articleProseDigest({ draft, translation }))
+          : null;
+        return json(response, 200, { release: releaseWithFreshness(release, audio, draft), drift });
       }
       const publishMatch = PUBLISH_PATH.exec(url.pathname);
       if (publishMatch && request.method === "POST") {
