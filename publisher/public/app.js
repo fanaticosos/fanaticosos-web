@@ -1,5 +1,5 @@
 import { generateSeoPreview } from "/seo.js";
-import { activeStep, emptyStepNote, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, reachableSteps, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
+import { activeStep, emptyStepNote, publicationBlocker, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, reachableSteps, publicationTruth, publicationTruthMessage, translationProgressLine as translationProgressSentence } from "/workflow-state.js";
 import { narrationScriptFromMarkdown } from "/narration-from-markdown.js";
 
 const form = document.querySelector("#article-form");
@@ -106,6 +106,35 @@ function markSaved() {
 function confirmDiscardChanges() {
   return !hasUnsavedChanges || window.confirm("Hay cambios sin guardar. ¿Quieres descartarlos?");
 }
+
+const blockerBar = document.querySelector("#blocker");
+const blockerText = document.querySelector("#blocker-text");
+const blockerAction = document.querySelector("#blocker-action");
+
+function renderPublicationBlocker(blocker) {
+  blockerBar.hidden = !blocker;
+  if (!blocker) return;
+  blockerText.textContent = blocker.message;
+  blockerAction.textContent = blocker.actionLabel;
+}
+
+blockerAction.addEventListener("click", async () => {
+  if (!current) return;
+  blockerAction.disabled = true;
+  try {
+    await request(`/api/drafts/${current.articleId}/release`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedRevision: current.revision }),
+    });
+    blockerBar.hidden = true;
+    workflowState.textContent = "Rehaciendo la vista previa con tu corrección…";
+    if (!releaseTimer) releaseTimer = setInterval(pollRelease, 4000);
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    blockerAction.disabled = false;
+  }
+});
 
 function explainPublicationBlocker(detail) {
   workflowState.textContent = detail;
@@ -1077,17 +1106,21 @@ async function pollRelease() {
   if (!current) return null;
   const articleId = current.articleId;
   try {
-    const { release } = await request(`/api/drafts/${articleId}/release`);
+    const { release, drift } = await request(`/api/drafts/${articleId}/release`);
     if (current?.articleId !== articleId) return null;
+    renderPublicationBlocker(publicationBlocker({ releaseStatus: release?.status, drift }));
   if (!release) return null;
   latestReleaseStatus = release.status;
   syncWorkflowDock();
     if (release.status === "completed") {
       if (releaseTimer) clearInterval(releaseTimer);
       releaseTimer = null;
-      workflowState.textContent = "Compilación privada validada · lista para publicar.";
+      // A preview whose text has moved on cannot be published, so the button
+      // that would fail stays off rather than lit.
+      const blocked = Boolean(drift);
+      workflowState.textContent = blocked ? drift : "Compilación privada validada · lista para publicar.";
       prepareRelease.disabled = false;
-      publishRelease.disabled = false;
+      publishRelease.disabled = blocked;
       generateEnglish.disabled = true;
       await refreshNotifications();
       if (previewRequestedArticleId === articleId) {

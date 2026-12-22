@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { activeStep, emptyStepNote, reachableSteps, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
+import { activeStep, emptyStepNote, publicationBlocker, reachableSteps, audioActionLabel, canStartTranslation, deploymentStateForRevision, dockControlState, publishSteps, publicationTruth, publicationTruthMessage, translationProgressLine } from "../public/workflow-state.js";
 
 test("audio buttons say generate until that language has an accepted audio", () => {
   assert.equal(audioActionLabel("es", false), "Generar audio en español");
@@ -211,4 +211,46 @@ test("a step with nothing on screen says which kind of nothing it is", () => {
   for (const kind of ["done", "later", "working", "failed", "now"]) {
     assert.ok(emptyStepNote("inventado", kind).length > 0);
   }
+});
+
+test("a preview that cannot be published says so, with the button that fixes it", () => {
+  const drift = "El texto en inglés cambió después de crear esta vista previa; vuelve a crearla antes de publicar.";
+
+  // The case that dead-ended the publication: one corrected English word.
+  const blocker = publicationBlocker({ releaseStatus: "completed", drift });
+  assert.equal(blocker.message, drift);
+  assert.equal(blocker.action, "rebuild-release");
+  assert.match(blocker.actionLabel, /Rehacer/);
+
+  // Nothing wrong, nothing shown.
+  assert.equal(publicationBlocker({ releaseStatus: "completed", drift: null }), null);
+
+  // A preview still being built is not a blocker: it is just not ready, and
+  // offering to rebuild it would restart work already running.
+  assert.equal(publicationBlocker({ releaseStatus: "running", drift }), null);
+  assert.equal(publicationBlocker({ releaseStatus: "queued", drift }), null);
+  assert.equal(publicationBlocker({ releaseStatus: "failed", drift }), null);
+  assert.equal(publicationBlocker({}), null);
+});
+
+test("the page follows the work instead of staying where you last looked", () => {
+  // Pressing Publish while back on the English step left the page on English
+  // for the whole publication: the choice held as long as it was reachable.
+  const publishing = publishSteps({ hasDraft: true, translationStatus: "completed", audioStatus: "completed", savedRevision: 1 })
+    .map((s) => (s.id === "publish" ? { ...s, kind: "working" } : s));
+  assert.equal(activeStep(publishing, "translation"), "publish");
+  assert.equal(activeStep(publishing, "draft"), "publish");
+
+  // A failed step pulls attention the same way: that is where the detail is.
+  const failed = publishSteps({ hasDraft: true, translationStatus: "failed" });
+  assert.equal(activeStep(failed, "draft"), "translation");
+
+  // Standing on the busy step already: nothing jumps.
+  assert.equal(activeStep(publishing, "publish"), "publish");
+
+  // With nothing in flight, looking back still holds, so a poll every few
+  // seconds does not drag you off the step you opened.
+  const idle = publishSteps({ hasDraft: true, translationStatus: "completed" });
+  assert.equal(activeStep(idle, "draft"), "draft");
+  assert.equal(activeStep(idle, "translation"), "translation");
 });

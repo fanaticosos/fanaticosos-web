@@ -107,6 +107,18 @@ export function publishSteps({ hasDraft, translationStatus, audioStatus, publish
   });
 }
 
+// A preview that cannot be published, and the one button that fixes it.
+//
+// Correcting the English is only possible in the panel that invalidates the
+// preview, so the owner's single corrected word on 2026-12-22 dead-ended the
+// publication: Publicar stayed lit, failed, and told him to go and rebuild a
+// preview with no button in reach. The remedy has to sit in the message.
+export function publicationBlocker({ releaseStatus, drift } = {}) {
+  if (releaseStatus !== "completed") return null;
+  if (!drift) return null;
+  return { message: drift, action: "rebuild-release", actionLabel: "Rehacer la vista previa" };
+}
+
 // Which step is on screen.
 //
 // The page put every stage in one scroll, including the ones that cannot be
@@ -148,9 +160,14 @@ export function emptyStepNote(stepId, kind) {
 
 export function activeStep(steps, chosen) {
   const front = steps.find((step) => step.kind !== "done")?.id ?? steps[steps.length - 1]?.id ?? null;
-  // A choice only holds while it stays reachable. Finishing the translation
-  // while looking back at the draft must not strand the page on the draft,
-  // and a chosen step that the work has moved past is no longer the answer.
+  // Work in flight wins over where you were looking. Pressing Publish while
+  // back on the English step left the page on English for the whole
+  // publication, because a choice held as long as it stayed reachable — so
+  // the page never followed the work forward once anything had been clicked.
+  const busy = steps.find((step) => step.kind === "working" || step.kind === "failed");
+  if (busy && busy.id !== chosen) return busy.id;
+  // Otherwise a choice holds while it stays reachable, so looking back at a
+  // finished step is not undone by every poll.
   if (chosen && reachableSteps(steps).includes(chosen)) return chosen;
   return front;
 }
