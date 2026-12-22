@@ -44,7 +44,7 @@ async function main() {
     if (!homepage.includes(expected.replaceAll("&", "&amp;")) && !homepage.includes(expected)) throw new Error(`homepage is missing weekly-song value: ${expected}`);
   }
   const { stdout: commit } = await execute("git", ["-C", repository, "rev-parse", "HEAD"]);
-  Object.assign(manifest, { commit: commit.trim(), releaseKind: "music", baseReleaseJobId, musicUpdatedAt: new Date().toISOString(), homepageSha256: createHash("sha256").update(homepage).digest("hex"), deployment: "disabled" });
+  Object.assign(manifest, { commit: commit.trim(), releaseKind: "music", baseReleaseJobId, musicUpdatedAt: new Date().toISOString(), homepageSha256: createHash("sha256").update(homepage).digest("hex"), musicStreamUrl: settings.music.weeklySong.streamUrl, deployment: "disabled" });
   await writeFile(join(temporary, "release-manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600, flag: "wx" });
   await mkdir(resolve(output, ".."), { recursive: true, mode: 0o700 });
   await rename(temporary, output);
