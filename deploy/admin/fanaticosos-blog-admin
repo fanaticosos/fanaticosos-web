@@ -1959,31 +1959,62 @@ command_dispatcher_status() {
     echo "WAKE=absent"
   fi
 
-  # A directory in the queue does not prove a job is waiting, and this
-  # command cannot yet tell the two apart. The first run found an entry 69
-  # days old whose article (Bears 7, Packers 31) published fine back in
-  # October: the deploy finished, the directory was never cleaned up, and the
-  # job is in neither jobs_root nor the queue's gift. Deciding which it is
-  # needs the job's row in the database, which nothing here can read yet
-  # (issue #32). So the ages are reported and judged by eye, and only the two
-  # facts this command can establish on its own are allowed to fail it.
+  # A directory in the queue proves nothing by itself, so each one is judged
+  # by its job's own row in the database. The first run of this command found
+  # an entry 69 days old whose article (Bears 7, Packers 31) had published
+  # fine back in October: the deploy finished and the directory was never
+  # swept up. Calling that queued is a false alarm, and a false alarm in a
+  # stuck-job detector is worse than no detector, because it teaches you to
+  # ignore it.
+  #
+  #   WAITING    queued, nobody has come for it yet
+  #   RUNNING    leased, with a live lease
+  #   ABANDONED  leased, lease expired: reads busy, is in fact dead
+  #   LEFTOVER   settled or no row at all: a directory nobody swept up
+  #
+  # Only WAITING that has sat too long, and ABANDONED, are worth waking anyone
+  # for; the rest is reported and left alone.
   waiting=0
+  local stuck=0
+  local leftover=0
   local name
   local age
+  local verdict
   shopt -s nullglob
   for entry in "$queue_root"/*; do
     [[ -d "$entry" && ! -L "$entry" ]] || continue
     name="$(basename "$entry")"
     age="$(( $(date +%s) - $(stat -c %Y "$entry") ))"
-    waiting=$(( waiting + 1 ))
-    if (( age > 3600 )); then
-      printf 'ENTRY=%s age=%ss OLD: either stuck or never cleaned up; check the database\n' "$name" "$age"
-    else
-      printf 'ENTRY=%s age=%ss\n' "$name" "$age"
-    fi
+    verdict="$(runuser -u "$service_account" -- /opt/nodejs/current/bin/node "$publisher_database_cli" \
+      job-status --database "$publisher_database" --job-id "$name" 2>/dev/null |
+      python3 -c 'import json,sys; print((json.load(sys.stdin) or {}).get("verdict","unreadable"))' 2>/dev/null)"
+    [[ -n "$verdict" ]] || verdict=unreadable
+    case "$verdict" in
+      waiting)
+        waiting=$(( waiting + 1 ))
+        if (( age > 900 )); then
+          stuck=$(( stuck + 1 ))
+          printf 'WAITING=%s age=%ss STUCK: queued and nobody has come for it\n' "$name" "$age"
+        else
+          printf 'WAITING=%s age=%ss\n' "$name" "$age"
+        fi
+        ;;
+      running)   printf 'RUNNING=%s age=%ss\n' "$name" "$age" ;;
+      abandoned)
+        stuck=$(( stuck + 1 ))
+        printf 'ABANDONED=%s age=%ss STUCK: lease expired, the worker is gone\n' "$name" "$age"
+        ;;
+      settled|unknown)
+        leftover=$(( leftover + 1 ))
+        printf 'LEFTOVER=%s age=%ss (job %s; directory never swept up)\n' "$name" "$age" "$verdict"
+        ;;
+      *) printf 'UNREADABLE=%s age=%ss (could not read its job row)\n' "$name" "$age" ;;
+    esac
   done
   shopt -u nullglob
-  echo "ENTRY_TOTAL=$waiting"
+  echo "WAITING_TOTAL=$waiting"
+  echo "LEFTOVER_TOTAL=$leftover"
+  echo "STUCK_TOTAL=$stuck"
 
   # A path unit that is not listening is the failure that hides; say so loudly
   # rather than leaving it to be read off the lines above.
@@ -1991,7 +2022,10 @@ command_dispatcher_status() {
     stop "Dispatcher path unit is not active; queued jobs will never start."
   [[ "$(systemctl is-active fanaticosos-publisher-dispatcher.timer)" == "active" ]] || \
     stop "Dispatcher sweep timer is not active; a job queued during a scan could sit for ever."
-  echo "PASS: Dispatcher is listening and the sweep timer is armed."
+  # Closes the gap protected-tests.txt records as 14.4: the dispatcher used to
+  # skip a queue entry and exit 0 without saying why.
+  (( stuck == 0 )) || stop "$stuck job(s) are stuck: see the WAITING/ABANDONED lines above."
+  echo "PASS: Dispatcher is listening, the sweep timer is armed, and no job is stuck."
 }
 
 command_prepare_tts_demo() {

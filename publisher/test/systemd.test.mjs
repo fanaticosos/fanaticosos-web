@@ -246,14 +246,21 @@ test("the admin can say whether anything is pulling the queue", async () => {
   // All three things that answer "is it stuck" have to be reported.
   assert.match(helper, /fanaticosos-publisher-dispatcher\.path/);
   assert.match(helper, /fanaticosos-publisher-dispatcher\.timer/);
-  assert.match(helper, /ENTRY_TOTAL=/);
+  // Each queue entry is judged by its job's own row, because a directory
+  // proves nothing: the 69-day-old entry this command first found belongs to
+  // an article that published fine in October. The four verdicts have to be
+  // distinguishable, or the command cries wolf.
+  assert.match(helper, /job-status --database/);
+  assert.match(helper, /WAITING_TOTAL=/);
+  assert.match(helper, /LEFTOVER_TOTAL=/);
+  assert.match(helper, /STUCK_TOTAL=/);
+  assert.match(helper, /ABANDONED=%s.*lease expired/);
 
-  // A directory in the queue does not prove a job is waiting, and this
-  // command cannot tell the two apart yet: the 69-day-old entry it found
-  // belongs to an article that published fine. It must therefore not claim
-  // to know, only report the age and say what to check.
-  assert.match(helper, /either stuck or never cleaned up/);
-  assert.doesNotMatch(helper, /LEFTOVER_TOTAL=/);
+  // Only a job nobody came for and one whose worker died are worth waking
+  // anyone for; litter is reported and left alone. This is the gap
+  // protected-tests.txt records as 14.4.
+  assert.match(helper, /\(\( stuck == 0 \)\) \|\| stop/);
+  assert.doesNotMatch(helper, /either stuck or never cleaned up/);
 
   // A path unit or sweep timer that is not listening must fail the command,
   // not sit quietly in the output waiting to be noticed.
