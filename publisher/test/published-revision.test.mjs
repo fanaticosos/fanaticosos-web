@@ -8,7 +8,7 @@ import { completeDatabaseDeployment, failDatabaseDeployment, queueDatabaseDeploy
 import { createDatabaseDraft, updateDatabaseDraft } from "../lib/database-drafts.mjs";
 import { completeDatabaseRelease, queueDatabaseRelease, startDatabaseRelease } from "../lib/database-releases.mjs";
 import { closeDatabase, openDatabase } from "../lib/database.mjs";
-import { databaseDeploymentStore } from "../lib/deployment-store.mjs";
+import { deploymentStore } from "../lib/deployment-store.mjs";
 
 const FIELDS = { title: "Título", description: "Resumen", body: "Artículo", category: "Bears", season: 2026, tags: [], status: "draft", featuredImage: {} };
 
@@ -72,7 +72,7 @@ test("the published revision is the last deployment that reached the public site
     assert.equal(published.status, "completed");
     assert.equal(published.receipt.url, "https://first-deploy.fanaticosos-web.pages.dev");
 
-    const store = databaseDeploymentStore({ database, queueRoot: join(root, "queue"), releasesRoot: join(root, "releases") });
+    const store = deploymentStore({ database, queueRoot: join(root, "queue"), releasesRoot: join(root, "releases") });
     assert.equal((await store.published(articleId)).draftRevision, 1);
   } finally { closeDatabase(database); }
 });
@@ -83,7 +83,7 @@ test("an article that was never deployed reports no published revision", async (
   try {
     const draft = createDatabaseDraft(database, FIELDS);
     assert.equal(readDatabasePublishedState(database, draft.articleId), null);
-    const store = databaseDeploymentStore({ database, queueRoot: join(root, "queue"), releasesRoot: join(root, "releases") });
+    const store = deploymentStore({ database, queueRoot: join(root, "queue"), releasesRoot: join(root, "releases") });
     assert.equal(await store.published(draft.articleId), null);
   } finally { closeDatabase(database); }
 });

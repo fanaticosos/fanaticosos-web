@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { closeDatabase, openDatabase } from "../lib/database.mjs";
+import { deploymentStore } from "../lib/deployment-store.mjs";
 import { databaseDraftStore } from "../lib/draft-store.mjs";
 import { translationSourceRevision } from "../lib/translation-jobs.mjs";
 import { audiogramRequiresWork, audiogramWithFreshness, audioByteRange, audioWithFreshness, createPublisherServer, crossSiteRejection, isJsonContentType, releaseArtifactsEligible, releaseWithFreshness, translationWithFreshness } from "../server.mjs";
@@ -217,6 +218,9 @@ async function fixture({ draftStore, ...overrides } = {}) {
   const queueRoot = await mkdtemp(join(tmpdir(), "fanaticosos-queue-"));
   const statesRoot = await mkdtemp(join(tmpdir(), "fanaticosos-states-"));
   const jobsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-jobs-"));
+  const releasesRoot = await mkdtemp(join(tmpdir(), "fanaticosos-releases-"));
+  const databaseRoot = await mkdtemp(join(tmpdir(), "fanaticosos-database-"));
+  const database = await openDatabase(join(databaseRoot, "publisher.sqlite"));
   const siteSettingsPath = join(draftsRoot, "site-settings.json");
   const musicResolver = async () => ({
     title: "Bear Down, Chicago Bears",
@@ -226,7 +230,13 @@ async function fixture({ draftStore, ...overrides } = {}) {
     coverUrl: "https://music.fanaticosos.com/share/img/cover-token",
     streamUrl: "https://music.fanaticosos.com/share/s/stream-token",
   });
-  const server = createPublisherServer({ draftsRoot, draftStore, uploadsRoot, notificationsRoot, queueRoot, statesRoot, jobsRoot, siteSettingsPath, musicResolver, ...overrides });
+  const server = createPublisherServer({
+    draftsRoot, draftStore, uploadsRoot, notificationsRoot, queueRoot, statesRoot, jobsRoot,
+    releasesRoot, siteSettingsPath, musicResolver,
+    deploymentStore: overrides.deploymentStore ?? deploymentStore({ database, queueRoot, releasesRoot }),
+    ...overrides,
+  });
+  server.once("close", () => closeDatabase(database));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
   return { server, base: `http://127.0.0.1:${port}`, draftsRoot, queueRoot, statesRoot, siteSettingsPath };

@@ -8,7 +8,7 @@ import { completeDatabaseDeployment, queueDatabaseDeployment, readDatabaseDeploy
 import { createDatabaseDraft } from "../lib/database-drafts.mjs";
 import { completeDatabaseRelease, queueDatabaseRelease, startDatabaseRelease } from "../lib/database-releases.mjs";
 import { closeDatabase, openDatabase } from "../lib/database.mjs";
-import { databaseDeploymentStore } from "../lib/deployment-store.mjs";
+import { deploymentStore } from "../lib/deployment-store.mjs";
 
 function accepted(database, revisionId, id, type, locale, sha256) {
   const timestamp = "2026-09-09T00:00:00.000Z";
@@ -60,7 +60,7 @@ test("SQLite deployment store owns state while the filesystem carries only the p
     database.prepare(`INSERT INTO jobs (id, type, revision_id, idempotency_key, dependency_hash, status, checkpoint_json,
       available_at, created_at, finished_at) VALUES (?, 'release', ?, ?, ?, 'completed', '{}', ?, ?, ?)`)
       .run(releaseJobId, revisionId, `release:${releaseJobId}`, "d".repeat(64), timestamp, timestamp, timestamp);
-    const store = databaseDeploymentStore({ database, queueRoot, releasesRoot });
+    const store = deploymentStore({ database, queueRoot, releasesRoot });
     const queued = await store.queue({ articleId: draft.articleId, draftRevision: 1, releaseJobId, now: new Date("2026-09-09T01:01:00Z") });
     const request = JSON.parse(await readFile(join(queueRoot, queued.jobId, "request.json"), "utf8"));
     assert.equal(request.releaseJobId, releaseJobId); await assert.rejects(access(statesRoot), /ENOENT/);
@@ -93,7 +93,7 @@ test("a valid long production deployment is not failed before systemd can finish
     database.prepare(`INSERT INTO jobs (id, type, revision_id, idempotency_key, dependency_hash, status, checkpoint_json,
       available_at, created_at, finished_at) VALUES (?, 'release', ?, ?, ?, 'completed', '{}', ?, ?, ?)`)
       .run(releaseJobId, revisionId, `release:${releaseJobId}`, "d".repeat(64), timestamp, timestamp, timestamp);
-    const store = databaseDeploymentStore({ database, queueRoot, releasesRoot });
+    const store = deploymentStore({ database, queueRoot, releasesRoot });
     const queued = await store.queue({ articleId: draft.articleId, draftRevision: 1, releaseJobId, now: new Date("2026-09-09T01:01:00Z") });
     await mkdir(join(releasesRoot, releaseJobId), { recursive: true });
     await writeFile(join(releasesRoot, releaseJobId, "production-request.json"), "{}\n");
