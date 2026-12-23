@@ -22,7 +22,7 @@ import { releaseStore as createReleaseStore } from "./lib/release-store.mjs";
 import { deploymentStore as createDeploymentStore } from "./lib/deployment-store.mjs";
 import { resolveWeeklySong } from "./lib/music-settings.mjs";
 import { databaseMusicStore, filesystemMusicStore } from "./lib/music-store.mjs";
-import { databaseAudiogramStore, filesystemAudiogramStore } from "./lib/audiogram-store.mjs";
+import { audiogramStore as createAudiogramStore } from "./lib/audiogram-store.mjs";
 import { audiogramInputSignature, audiogramRequestForDraft } from "./lib/audiogram-jobs.mjs";
 import { MAX_SPANISH_AUDIO_BYTES } from "./lib/spanish-audio-upload.mjs";
 
@@ -246,7 +246,7 @@ export function createPublisherServer({
   releasesRoot = join(dirname(draftsRoot), "releases"),
   releaseStore,
   deploymentStore,
-  audiogramStore = filesystemAudiogramStore({ queueRoot, statesRoot, jobsRoot }),
+  audiogramStore,
   ttsProductionPath = DEFAULT_TTS_PRODUCTION,
   ttsPronunciationsPath = DEFAULT_TTS_PRONUNCIATIONS,
   ttsAzureEntitiesPath = DEFAULT_TTS_AZURE_ENTITIES,
@@ -752,9 +752,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     imagesRoot: process.env.PUBLISHER_IMAGE_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "images"),
     repository: join(HERE, "..") });
   const deploymentStore = createDeploymentStore({ database, queueRoot, releasesRoot });
-  const audiogramStore = database ? databaseAudiogramStore({ database, queueRoot, jobsRoot,
-    artifactsRoot: process.env.PUBLISHER_AUDIOGRAM_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audiograms") })
-    : filesystemAudiogramStore({ queueRoot, statesRoot, jobsRoot });
+  const audiogramStore = createAudiogramStore({ database, queueRoot, jobsRoot,
+    artifactsRoot: process.env.PUBLISHER_AUDIOGRAM_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audiograms") });
   const musicStore = database ? databaseMusicStore({ database, queueRoot, releasesRoot, resolver: resolveWeeklySong })
     : filesystemMusicStore({ settingsPath: siteSettingsPath, fallbackPath: DEFAULT_SITE_SETTINGS, queueRoot, statesRoot, releasesRoot, resolver: resolveWeeklySong });
   const artifactRebaser = database ? async () => ({ translation: false, audio: false }) : undefined;
