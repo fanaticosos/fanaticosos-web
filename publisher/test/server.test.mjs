@@ -14,7 +14,9 @@ import {
 import { audioStore } from "../lib/audio-store.mjs";
 import { audiogramStore as createAudiogramStore } from "../lib/audiogram-store.mjs";
 import { deploymentStore } from "../lib/deployment-store.mjs";
+import { saveDatabaseMusicSettings } from "../lib/database-music.mjs";
 import { databaseDraftStore, draftStore as createDraftStore } from "../lib/draft-store.mjs";
+import { musicStore as createMusicStore } from "../lib/music-store.mjs";
 import { releaseStore as createReleaseStore } from "../lib/release-store.mjs";
 import { translationStore as createTranslationStore } from "../lib/translation-store.mjs";
 import { translationRequestForDraft, translationSourceRevision } from "../lib/translation-jobs.mjs";
@@ -248,6 +250,11 @@ async function fixture({ draftStore, ...overrides } = {}) {
   const translationArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-translation-artifacts-"));
   const databaseRoot = await mkdtemp(join(tmpdir(), "fanaticosos-database-"));
   const database = await openDatabase(join(databaseRoot, "publisher.sqlite"));
+  saveDatabaseMusicSettings(database, JSON.parse(await readFile(new URL("../../src/data/site-settings.json", import.meta.url), "utf8")));
+  const settingsRevision = database.prepare("SELECT id FROM site_settings_revisions ORDER BY created_at DESC, id DESC LIMIT 1").get();
+  database.exec(`INSERT INTO article_catalogs VALUES ('fixture-catalog','2026-09-09T00:00:00Z');
+    INSERT INTO releases(id,catalog_id,site_settings_revision_id,status,path,manifest_json,manifest_checksum_sha256,created_at,validated_at) VALUES('fixture-release','fixture-catalog','${settingsRevision.id}','validated','/fixture','{}','${"a".repeat(64)}','2026-09-09T00:00:00Z','2026-09-09T00:00:00Z');
+    INSERT INTO deployments(id,release_id,status,cloudflare_deployment_id,immutable_url,created_at,published_at) VALUES('fixture-deployment','fixture-release','published','fixture','https://fixture.pages.dev','2026-09-09T00:00:00Z','2026-09-09T00:00:00Z')`);
   const selectedDraftStore = draftStore ?? createDraftStore(database);
   const siteSettingsPath = join(draftsRoot, "site-settings.json");
   const musicResolver = async () => ({
@@ -273,6 +280,9 @@ async function fixture({ draftStore, ...overrides } = {}) {
       repository: draftsRoot, resolveSourceCommit: async () => "a".repeat(40),
     }),
     deploymentStore: overrides.deploymentStore ?? deploymentStore({ database, queueRoot, releasesRoot }),
+    musicStore: overrides.musicStore ?? createMusicStore({
+      database, queueRoot, releasesRoot, resolver: musicResolver,
+    }),
     ...overrides,
   });
   server.once("close", () => closeDatabase(database));
@@ -329,7 +339,7 @@ test("owner defaults are centralized and available to the editor", async (contex
 });
 
 test("weekly song can be resolved, previewed, and persisted", async (context) => {
-  const { server, base, siteSettingsPath } = await fixture();
+  const { server, base } = await fixture();
   context.after(() => server.close());
   const initial = (await (await fetch(`${base}/api/music`)).json()).settings;
   const defaults = JSON.parse(await readFile(new URL("../../src/data/site-settings.json", import.meta.url), "utf8"));
@@ -344,7 +354,8 @@ test("weekly song can be resolved, previewed, and persisted", async (context) =>
   const saved = result.settings;
   assert.equal(saved.music.weeklySong.title, "Bear Down, Chicago Bears");
   assert.equal(result.publication.status, "queued");
-  assert.equal(JSON.parse(await readFile(siteSettingsPath, "utf8")).music.weeklySongUrl, "https://music.fanaticosos.com/share/new-song");
+  const persisted = (await (await fetch(`${base}/api/music`)).json()).settings;
+  assert.equal(persisted.music.weeklySongUrl, "https://music.fanaticosos.com/share/new-song");
 });
 
 test("Markdown preview renders article structure without executing owner HTML", async (context) => {
