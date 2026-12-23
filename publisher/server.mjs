@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { closeDatabase, openDatabase } from "./lib/database.mjs";
-import { databaseDraftStore, filesystemDraftStore } from "./lib/draft-store.mjs";
+import { draftStore as createDraftStore } from "./lib/draft-store.mjs";
 import { contentTypeForName, MAX_IMAGE_BYTES, saveImage } from "./lib/uploads.mjs";
 import { acknowledgeAllNotifications, acknowledgeNotification, createNotification, listNotifications } from "./lib/notifications.mjs";
 import { translationStore as createTranslationStore } from "./lib/translation-store.mjs";
@@ -234,7 +234,7 @@ async function requestBuffer(request, maximum) {
 
 export function createPublisherServer({
   draftsRoot,
-  draftStore = filesystemDraftStore(draftsRoot),
+  draftStore,
   uploadsRoot = join(dirname(draftsRoot), "uploads"),
   settingsPath = DEFAULT_SETTINGS,
   notificationsRoot = join(dirname(draftsRoot), "notifications"),
@@ -743,7 +743,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const databasePath = process.env.PUBLISHER_DATABASE_PATH;
   const database = databasePath ? await openDatabase(databasePath) : null;
   if (!database) throw new Error("PUBLISHER_DATABASE_PATH is required for publisher stores");
-  const draftStore = database ? databaseDraftStore(database) : filesystemDraftStore(draftsRoot);
+  const draftStore = createDraftStore(database);
   const translationArtifactsRoot = process.env.PUBLISHER_TRANSLATION_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "translations");
   const translationStore = createTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot: translationArtifactsRoot });
   const audioArtifactsRoot = process.env.PUBLISHER_AUDIO_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audio");
