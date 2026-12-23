@@ -2,8 +2,7 @@ import {
   createDatabaseDraft,
   listDatabaseDrafts,
   readDatabaseDraft,
-  updateDatabaseDraft,
-} from "./database-drafts.mjs";
+  updateDatabaseDraft, archiveDatabaseDraft, restoreDatabaseDraft, listArchivedDatabaseDrafts } from "./database-drafts.mjs";
 
 export function draftStore(database) {
   return {
@@ -13,6 +12,9 @@ export function draftStore(database) {
     update: async (articleId, expectedRevision, ownerFields) => (
       updateDatabaseDraft(database, articleId, expectedRevision, ownerFields)
     ),
+    archive: async (articleId) => archiveDatabaseDraft(database, articleId),
+    restore: async (articleId) => restoreDatabaseDraft(database, articleId),
+    archived: async () => listArchivedDatabaseDrafts(database),
   };
 }
 

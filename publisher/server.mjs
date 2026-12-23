@@ -471,6 +471,17 @@ export function createPublisherServer({
       if (url.pathname === "/api/drafts" && request.method === "GET") {
         return json(response, 200, { drafts: await draftStore.list() });
       }
+      if (url.pathname === "/api/drafts/archived" && request.method === "GET") {
+        return json(response, 200, { drafts: await draftStore.archived() });
+      }
+      const archiveMatch = /^\/api\/drafts\/([0-9a-f-]{36})\/archive$/.exec(url.pathname);
+      if (archiveMatch && request.method === "POST") {
+        return json(response, 200, { archived: await draftStore.archive(archiveMatch[1]) });
+      }
+      const restoreMatch = /^\/api\/drafts\/([0-9a-f-]{36})\/restore$/.exec(url.pathname);
+      if (restoreMatch && request.method === "POST") {
+        return json(response, 200, { archived: await draftStore.restore(restoreMatch[1]) });
+      }
       if (url.pathname === "/api/drafts" && request.method === "POST") {
         const draft = await draftStore.create(await requestJson(request));
         return json(response, 201, { draft });

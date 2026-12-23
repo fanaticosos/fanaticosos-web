@@ -77,7 +77,42 @@ export function readDatabaseDraft(database, articleId) {
 }
 
 export function listDatabaseDrafts(database) {
-  return database.prepare(`${SELECT_DRAFT} ORDER BY a.updated_at DESC`).all().map(storedDraft);
+  return database.prepare(`${SELECT_DRAFT} WHERE a.archived_at IS NULL ORDER BY a.updated_at DESC`).all().map(storedDraft);
+}
+
+// Out of sight, not destroyed.
+//
+// Every foreign key in this schema is ON DELETE RESTRICT on purpose: what was
+// published keeps its history, and a draft that reached production cannot be
+// made to vanish. So the owner archives instead, the list stops showing it,
+// and everything it is made of stays exactly where it was. An article that is
+// serving the site right now is refused, because hiding it would take away the
+// only way to edit what readers are reading.
+export function archiveDatabaseDraft(database, articleId, now = new Date()) {
+  return withTransaction(database, (connection) => {
+    const article = connection.prepare("SELECT id, archived_at FROM articles WHERE id = ?").get(articleId);
+    if (!article) { const error = new Error("draft was not found"); error.code = "ENOENT"; throw error; }
+    const published = connection.prepare(`SELECT d.id FROM deployments d
+      JOIN releases rel ON rel.id = d.release_id
+      JOIN article_catalog_entries e ON e.catalog_id = rel.catalog_id
+      WHERE d.status = 'published' AND e.article_id = ?
+      ORDER BY d.published_at DESC LIMIT 1`).get(articleId);
+    if (published) throw new Error("Este artículo está publicado en el sitio; archivarlo te dejaría sin forma de editarlo.");
+    connection.prepare("UPDATE articles SET archived_at = ?, updated_at = ? WHERE id = ?")
+      .run(now.toISOString(), now.toISOString(), articleId);
+    return { articleId, archivedAt: now.toISOString() };
+  });
+}
+
+export function restoreDatabaseDraft(database, articleId, now = new Date()) {
+  const changes = database.prepare("UPDATE articles SET archived_at = NULL, updated_at = ? WHERE id = ?")
+    .run(now.toISOString(), articleId).changes;
+  if (changes !== 1) { const error = new Error("draft was not found"); error.code = "ENOENT"; throw error; }
+  return { articleId, archivedAt: null };
+}
+
+export function listArchivedDatabaseDrafts(database) {
+  return database.prepare(`${SELECT_DRAFT} WHERE a.archived_at IS NOT NULL ORDER BY a.archived_at DESC`).all().map(storedDraft);
 }
 
 export function updateDatabaseDraft(database, articleId, expectedRevision, ownerFields, now = new Date()) {
