@@ -1,18 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { readMusicSettings, saveWeeklySong } from "./music-settings.mjs";
-import { queueMusicPublication, readMusicPublication } from "./music-jobs.mjs";
 import { completeDatabaseMusicPublication, failDatabaseMusicPublication, musicJobId, queueDatabaseMusicPublication, readDatabaseMusicPublication, readDatabaseMusicSettings, saveDatabaseMusicSettings, startDatabaseMusicPublication } from "./database-music.mjs";
 
 const TIMEOUT_MS = 30 * 60 * 1000;
 async function optional(path) { try { return JSON.parse(await readFile(path, "utf8")); } catch (error) { if (error.code === "ENOENT") return null; throw error; } }
 
-export function filesystemMusicStore({ settingsPath, fallbackPath, queueRoot, statesRoot, releasesRoot, resolver }) {
-  return { settings: () => readMusicSettings(settingsPath, fallbackPath), save: (url) => saveWeeklySong({ path: settingsPath, fallbackPath, weeklySongUrl: url, resolver }), queue: (settings) => queueMusicPublication({ settings, queueRoot, statesRoot }), publication: () => readMusicPublication(statesRoot, releasesRoot) };
-}
-
-export function databaseMusicStore({ database, queueRoot, releasesRoot, resolver }) {
+export function musicStore({ database, queueRoot, releasesRoot, resolver }) {
   return {
     settings: async () => readDatabaseMusicSettings(database),
     async save(url) {
@@ -40,3 +34,6 @@ export function databaseMusicStore({ database, queueRoot, releasesRoot, resolver
     },
   };
 }
+
+// Compatibility alias for callers that already import the SQLite-specific name.
+export const databaseMusicStore = musicStore;

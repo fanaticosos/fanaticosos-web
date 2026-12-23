@@ -21,7 +21,7 @@ import { rebaseReusableArtifacts } from "./lib/artifact-revisions.mjs";
 import { releaseStore as createReleaseStore } from "./lib/release-store.mjs";
 import { deploymentStore as createDeploymentStore } from "./lib/deployment-store.mjs";
 import { resolveWeeklySong } from "./lib/music-settings.mjs";
-import { databaseMusicStore, filesystemMusicStore } from "./lib/music-store.mjs";
+import { musicStore as createMusicStore } from "./lib/music-store.mjs";
 import { audiogramStore as createAudiogramStore } from "./lib/audiogram-store.mjs";
 import { audiogramInputSignature, audiogramRequestForDraft } from "./lib/audiogram-jobs.mjs";
 import { MAX_SPANISH_AUDIO_BYTES } from "./lib/spanish-audio-upload.mjs";
@@ -256,8 +256,7 @@ export function createPublisherServer({
   siteSettingsPath = join(draftsRoot, "site-settings.json"),
   siteSettingsFallbackPath = DEFAULT_SITE_SETTINGS,
   musicResolver = resolveWeeklySong,
-  musicStore = filesystemMusicStore({ settingsPath: siteSettingsPath, fallbackPath: siteSettingsFallbackPath,
-    queueRoot, statesRoot, releasesRoot, resolver: musicResolver }),
+  musicStore,
   artifactRebaser = (draft) => rebaseReusableArtifacts({ draft, statesRoot }),
 }) {
   async function currentTtsReferences() {
@@ -754,8 +753,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const deploymentStore = createDeploymentStore({ database, queueRoot, releasesRoot });
   const audiogramStore = createAudiogramStore({ database, queueRoot, jobsRoot,
     artifactsRoot: process.env.PUBLISHER_AUDIOGRAM_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audiograms") });
-  const musicStore = database ? databaseMusicStore({ database, queueRoot, releasesRoot, resolver: resolveWeeklySong })
-    : filesystemMusicStore({ settingsPath: siteSettingsPath, fallbackPath: DEFAULT_SITE_SETTINGS, queueRoot, statesRoot, releasesRoot, resolver: resolveWeeklySong });
+  const musicStore = createMusicStore({ database, queueRoot, releasesRoot, resolver: resolveWeeklySong });
   const artifactRebaser = database ? async () => ({ translation: false, audio: false }) : undefined;
   const options = { draftsRoot, draftStore, uploadsRoot, notificationsRoot, queueRoot, statesRoot, jobsRoot, translationStore, audioStore, releaseStore, deploymentStore, audiogramStore, musicStore, artifactRebaser, releasesRoot, siteSettingsPath };
   const server = createPublisherServer(options);
