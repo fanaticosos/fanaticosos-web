@@ -18,7 +18,7 @@ import { previewErrorPage, previewPage, renderMarkdown } from "./lib/preview.mjs
 import { articleProseDigest } from "./lib/release.mjs";
 import { publicationProblems } from "./lib/publication-checks.mjs";
 import { rebaseReusableArtifacts } from "./lib/artifact-revisions.mjs";
-import { databaseReleaseStore, filesystemReleaseStore } from "./lib/release-store.mjs";
+import { releaseStore as createReleaseStore } from "./lib/release-store.mjs";
 import { deploymentStore as createDeploymentStore } from "./lib/deployment-store.mjs";
 import { resolveWeeklySong } from "./lib/music-settings.mjs";
 import { databaseMusicStore, filesystemMusicStore } from "./lib/music-store.mjs";
@@ -244,7 +244,7 @@ export function createPublisherServer({
   translationStore,
   audioStore,
   releasesRoot = join(dirname(draftsRoot), "releases"),
-  releaseStore = filesystemReleaseStore({ queueRoot, statesRoot, releasesRoot }),
+  releaseStore,
   deploymentStore,
   audiogramStore = filesystemAudiogramStore({ queueRoot, statesRoot, jobsRoot }),
   ttsProductionPath = DEFAULT_TTS_PRODUCTION,
@@ -748,11 +748,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const translationStore = createTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot: translationArtifactsRoot });
   const audioArtifactsRoot = process.env.PUBLISHER_AUDIO_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audio");
   const audioStore = createAudioStore({ database, queueRoot, jobsRoot, artifactsRoot: audioArtifactsRoot });
-  const releaseStore = database
-    ? databaseReleaseStore({ database, queueRoot, releasesRoot, uploadsRoot,
-      imagesRoot: process.env.PUBLISHER_IMAGE_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "images"),
-      repository: join(HERE, "..") })
-    : filesystemReleaseStore({ queueRoot, statesRoot, releasesRoot });
+  const releaseStore = createReleaseStore({ database, queueRoot, releasesRoot, uploadsRoot,
+    imagesRoot: process.env.PUBLISHER_IMAGE_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "images"),
+    repository: join(HERE, "..") });
   const deploymentStore = createDeploymentStore({ database, queueRoot, releasesRoot });
   const audiogramStore = database ? databaseAudiogramStore({ database, queueRoot, jobsRoot,
     artifactsRoot: process.env.PUBLISHER_AUDIOGRAM_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audiograms") })

@@ -14,6 +14,7 @@ import {
 import { audioStore } from "../lib/audio-store.mjs";
 import { deploymentStore } from "../lib/deployment-store.mjs";
 import { databaseDraftStore, draftStore as createDraftStore } from "../lib/draft-store.mjs";
+import { releaseStore as createReleaseStore } from "../lib/release-store.mjs";
 import { translationStore as createTranslationStore } from "../lib/translation-store.mjs";
 import { translationRequestForDraft, translationSourceRevision } from "../lib/translation-jobs.mjs";
 import { audiogramRequiresWork, audiogramWithFreshness, audioByteRange, audioWithFreshness, createPublisherServer, crossSiteRejection, isJsonContentType, releaseArtifactsEligible, releaseWithFreshness, translationWithFreshness } from "../server.mjs";
@@ -241,6 +242,7 @@ async function fixture({ draftStore, ...overrides } = {}) {
   const jobsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-jobs-"));
   const releasesRoot = await mkdtemp(join(tmpdir(), "fanaticosos-releases-"));
   const audioArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-audio-artifacts-"));
+  const imageArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-image-artifacts-"));
   const translationArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-translation-artifacts-"));
   const databaseRoot = await mkdtemp(join(tmpdir(), "fanaticosos-database-"));
   const database = await openDatabase(join(databaseRoot, "publisher.sqlite"));
@@ -261,6 +263,10 @@ async function fixture({ draftStore, ...overrides } = {}) {
       database, queueRoot, jobsRoot, artifactsRoot: translationArtifactsRoot,
     }),
     audioStore: overrides.audioStore ?? audioStore({ database, queueRoot, jobsRoot, artifactsRoot: audioArtifactsRoot }),
+    releaseStore: overrides.releaseStore ?? createReleaseStore({
+      database, queueRoot, releasesRoot, uploadsRoot, imagesRoot: imageArtifactsRoot,
+      repository: draftsRoot, resolveSourceCommit: async () => "a".repeat(40),
+    }),
     deploymentStore: overrides.deploymentStore ?? deploymentStore({ database, queueRoot, releasesRoot }),
     ...overrides,
   });
