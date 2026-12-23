@@ -13,6 +13,8 @@ import { completeDatabaseTranslation, startDatabaseTranslation } from "../lib/da
 import { databaseAudioStore } from "../lib/audio-store.mjs";
 import { deploymentStore } from "../lib/deployment-store.mjs";
 import { databaseDraftStore } from "../lib/draft-store.mjs";
+import { databaseMusicStore } from "../lib/music-store.mjs";
+import { saveDatabaseMusicSettings } from "../lib/database-music.mjs";
 import { databaseReleaseStore } from "../lib/release-store.mjs";
 import { databaseTranslationStore } from "../lib/translation-store.mjs";
 import { articleProseDigest } from "../lib/release.mjs";
@@ -37,15 +39,33 @@ async function publisher() {
     roots[name] = await mkdtemp(join(tmpdir(), `fanaticosos-e2e-${name}-`));
   }
   const database = await openDatabase(join(roots.database, "publisher.sqlite"));
+  // The site's settings live in the database, where the music store reads them.
+  // Without a revision there is nothing to read and the publisher answers 404,
+  // which is what the filesystem store used to hide behind a file on disk.
+  saveDatabaseMusicSettings(database, {
+    version: 1,
+    music: {
+      playlistUrl: "https://music.fanaticosos.com/share/playlist",
+      weeklySongUrl: "https://music.fanaticosos.com/share/s/s",
+      weeklySong: {
+        title: "Bear Down", artist: "Jerry Downs", album: "Chicago Football", duration: 134,
+        coverUrl: "https://music.fanaticosos.com/share/img/c",
+        streamUrl: "https://music.fanaticosos.com/share/s/s",
+      },
+    },
+  });
   const siteSettingsPath = join(roots.drafts, "site-settings.json");
   const server = createPublisherServer({
     draftsRoot: roots.drafts, uploadsRoot: roots.uploads, notificationsRoot: roots.notifications,
     queueRoot: roots.queue, statesRoot: roots.states, jobsRoot: roots.jobs,
     releasesRoot: roots.releases, siteSettingsPath,
-    musicResolver: async () => ({
-      title: "Bear Down", artist: "Jerry Downs", album: "Chicago Football", duration: 134,
-      coverUrl: "https://music.fanaticosos.com/share/img/c",
-      streamUrl: "https://music.fanaticosos.com/share/s/s",
+    musicStore: databaseMusicStore({
+      database, queueRoot: roots.queue, releasesRoot: roots.releases,
+      resolver: async () => ({
+        title: "Bear Down", artist: "Jerry Downs", album: "Chicago Football", duration: 134,
+        coverUrl: "https://music.fanaticosos.com/share/img/c",
+        streamUrl: "https://music.fanaticosos.com/share/s/s",
+      }),
     }),
     // Every store is the SQLite one, because that is what production runs:
     // a test on the filesystem halves would prove the road nobody walks.
