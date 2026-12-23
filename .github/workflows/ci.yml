@@ -80,6 +80,9 @@ jobs:
       - name: Test database
         run: npm run test:database
 
+      - name: Test Game Center
+        run: npm run test:game-center
+
       - name: Test publisher
         run: npm run test:publisher
 

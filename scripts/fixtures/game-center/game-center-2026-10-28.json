@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "updatedAt": "2026-10-28T03:42:20.566Z",
+  "source": {
+    "primary": "https://www.espn.com/nfl/team/_/name/chi/chicago-bears",
+    "verification": "https://www.chicagobears.com/schedule/"
+  },
+  "nextGame": {
+    "id": "401873036",
+    "status": "scheduled",
+    "startsAt": "2026-11-03T01:15:00.000Z",
+    "timeZone": "America/Chicago",
+    "venue": null,
+    "home": { "id": "SEA", "name": "Seattle Seahawks", "abbreviation": "SEA" },
+    "away": { "id": "3", "name": "Chicago Bears", "abbreviation": "CHI" },
+    "homeScore": null,
+    "awayScore": null,
+    "boxScoreUrl": "https://www.espn.com/nfl/boxscore/_/gameId/401873036",
+    "winProbability": {
+      "awayPercent": 45,
+      "homePercent": 54.7,
+      "sourceUrl": "https://www.espn.com/nfl/game/_/gameId/401873036",
+      "asOf": "2026-10-28"
+    }
+  },
+  "previousGame": {
+    "id": "401873010",
+    "status": "final",
+    "startsAt": "2026-10-23T00:15:00.000Z",
+    "timeZone": "America/Chicago",
+    "venue": null,
+    "home": { "id": "3", "name": "Chicago Bears", "abbreviation": "CHI" },
+    "away": { "id": "NE", "name": "New England Patriots", "abbreviation": "NE" },
+    "homeScore": 30,
+    "awayScore": 24,
+    "boxScoreUrl": "https://www.espn.com/nfl/boxscore/_/gameId/401873010"
+  },
+  "recentResults": [
+    {
+      "id": "401873010", "status": "final", "startsAt": "2026-10-23T00:15:00.000Z",
+      "timeZone": "America/Chicago", "venue": null,
+      "home": { "id": "3", "name": "Chicago Bears", "abbreviation": "CHI" },
+      "away": { "id": "NE", "name": "New England Patriots", "abbreviation": "NE" },
+      "homeScore": 30, "awayScore": 24,
+      "boxScoreUrl": "https://www.espn.com/nfl/boxscore/_/gameId/401873010"
+    },
+    {
+      "id": "401872999", "status": "final", "startsAt": "2026-10-18T17:00:00.000Z",
+      "timeZone": "America/Chicago", "venue": null,
+      "home": { "id": "ATL", "name": "Atlanta Falcons", "abbreviation": "ATL" },
+      "away": { "id": "3", "name": "Chicago Bears", "abbreviation": "CHI" },
+      "homeScore": 23, "awayScore": 31,
+      "boxScoreUrl": "https://www.espn.com/nfl/boxscore/_/gameId/401872999"
+    },
+    {
+      "id": "401872990", "status": "final", "startsAt": "2026-10-11T17:00:00.000Z",
+      "timeZone": "America/Chicago", "venue": null,
+      "home": { "id": "GB", "name": "Green Bay Packers", "abbreviation": "GB" },
+      "away": { "id": "3", "name": "Chicago Bears", "abbreviation": "CHI" },
+      "homeScore": 31, "awayScore": 7,
+      "boxScoreUrl": "https://www.espn.com/nfl/boxscore/_/gameId/401872990"
+    },
+    {
+      "id": "401872972", "status": "final", "startsAt": "2026-10-04T17:00:00.000Z",
+      "timeZone": "America/Chicago", "venue": null,
+      "home": { "id": "3", "name": "Chicago Bears", "abbreviation": "CHI" },
+      "away": { "id": "NYJ", "name": "New York Jets", "abbreviation": "NYJ" },
+      "homeScore": 23, "awayScore": 12,
+      "boxScoreUrl": "https://www.espn.com/nfl/boxscore/_/gameId/401872972"
+    }
+  ],
+  "nfcNorth": [
+    { "team": { "id": "MIN", "name": "Minnesota Vikings", "abbreviation": "MIN" }, "wins": 6, "losses": 0, "ties": 0 },
+    { "team": { "id": "CHI", "name": "Chicago Bears", "abbreviation": "CHI" }, "wins": 5, "losses": 2, "ties": 0 },
+    { "team": { "id": "DET", "name": "Detroit Lions", "abbreviation": "DET" }, "wins": 4, "losses": 2, "ties": 0 },
+    { "team": { "id": "GB", "name": "Green Bay Packers", "abbreviation": "GB" }, "wins": 4, "losses": 3, "ties": 0 }
+  ],
+  "projections": {
+    "season": 2026,
+    "playoffPercent": 69.5,
+    "divisionWinPercent": 37.2,
+    "averageWins": 10.5,
+    "sourceUrl": "https://www.profootballnetwork.com/nfl-hq/teams/chicago-bears/schedule/",
+    "asOf": "2026-10-28"
+  }
+}
