@@ -1,15 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { closeDatabase, openDatabase } from "../lib/database.mjs";
 import { completeDatabaseAudio, startDatabaseAudio } from "../lib/database-audio.mjs";
+import {
+  completeDatabaseTranslation, failDatabaseTranslation, queueDatabaseTranslation,
+  startDatabaseTranslation,
+} from "../lib/database-translations.mjs";
 import { audioStore } from "../lib/audio-store.mjs";
 import { deploymentStore } from "../lib/deployment-store.mjs";
 import { databaseDraftStore } from "../lib/draft-store.mjs";
-import { translationSourceRevision } from "../lib/translation-jobs.mjs";
+import { translationStore as createTranslationStore } from "../lib/translation-store.mjs";
+import { translationRequestForDraft, translationSourceRevision } from "../lib/translation-jobs.mjs";
 import { audiogramRequiresWork, audiogramWithFreshness, audioByteRange, audioWithFreshness, createPublisherServer, crossSiteRejection, isJsonContentType, releaseArtifactsEligible, releaseWithFreshness, translationWithFreshness } from "../server.mjs";
 
 const fields = {
@@ -22,6 +28,19 @@ const fields = {
   status: "draft",
   featuredImage: {},
 };
+
+function seedTranslation(database, draft, state) {
+  const jobId = `translation-${draft.articleId.replaceAll("-", "")}-r${draft.revision}-deadbeef`;
+  const { bodyLayout } = translationRequestForDraft(draft);
+  queueDatabaseTranslation(database, { draft, jobId, bodyLayout });
+  const now = new Date();
+  startDatabaseTranslation(database, jobId, "test", new Date(now.getTime() + 60_000), now);
+  if (state.status === "failed") return failDatabaseTranslation(database, jobId, state.error, now);
+  return completeDatabaseTranslation(database, {
+    jobId, result: state.result, provenance: {}, artifactPath: "fixture-result.json",
+    checksumSha256: createHash("sha256").update(JSON.stringify(state.result)).digest("hex"), now,
+  });
+}
 
 test("state-changing requests must come from the publisher origin or a non-browser client", () => {
   const request = (method, headers = {}) => ({ method, headers: { host: "100.121.48.92:4310", ...headers } });
@@ -213,7 +232,7 @@ test("completed audiograms are reused without announcing new work", () => {
   assert.equal(audiogramRequiresWork({ status: "failed" }), false);
 });
 
-async function fixture({ draftStore, sqliteDrafts = false, ...overrides } = {}) {
+async function fixture({ draftStore, sqliteDrafts = true, ...overrides } = {}) {
   const draftsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-publisher-"));
   const uploadsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-uploads-"));
   const notificationsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-notifications-"));
@@ -222,9 +241,10 @@ async function fixture({ draftStore, sqliteDrafts = false, ...overrides } = {}) 
   const jobsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-jobs-"));
   const releasesRoot = await mkdtemp(join(tmpdir(), "fanaticosos-releases-"));
   const audioArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-audio-artifacts-"));
+  const translationArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-translation-artifacts-"));
   const databaseRoot = await mkdtemp(join(tmpdir(), "fanaticosos-database-"));
   const database = await openDatabase(join(databaseRoot, "publisher.sqlite"));
-  const selectedDraftStore = sqliteDrafts ? databaseDraftStore(database) : draftStore;
+  const selectedDraftStore = draftStore ?? (sqliteDrafts ? databaseDraftStore(database) : undefined);
   const siteSettingsPath = join(draftsRoot, "site-settings.json");
   const musicResolver = async () => ({
     title: "Bear Down, Chicago Bears",
@@ -237,6 +257,9 @@ async function fixture({ draftStore, sqliteDrafts = false, ...overrides } = {}) 
   const server = createPublisherServer({
     draftsRoot, draftStore: selectedDraftStore, uploadsRoot, notificationsRoot, queueRoot, statesRoot, jobsRoot,
     releasesRoot, siteSettingsPath, musicResolver,
+    translationStore: overrides.translationStore ?? createTranslationStore({
+      database, queueRoot, jobsRoot, artifactsRoot: translationArtifactsRoot,
+    }),
     audioStore: overrides.audioStore ?? audioStore({ database, queueRoot, jobsRoot, artifactsRoot: audioArtifactsRoot }),
     deploymentStore: overrides.deploymentStore ?? deploymentStore({ database, queueRoot, releasesRoot }),
     ...overrides,
@@ -510,7 +533,7 @@ test("publisher can use SQLite as the sole draft authority without writing legac
 });
 
 test("saved draft workflow endpoints are idle before processing starts", async (context) => {
-  const { server, base, statesRoot } = await fixture();
+  const { server, database, base } = await fixture();
   context.after(() => server.close());
   const draft = (await (await fetch(`${base}/api/drafts`, {
     method: "POST",
@@ -535,13 +558,13 @@ test("saved draft workflow endpoints are idle before processing starts", async (
   assert.equal(reopened.draft.articleId, draft.articleId);
   assert.equal(reopened.draft.revision, 1);
 
-  await writeFile(join(statesRoot, `${draft.articleId}.json`), JSON.stringify({
+  seedTranslation(database, draft, {
     schemaVersion: 1,
     articleId: draft.articleId,
     draftRevision: draft.revision,
     status: "failed",
     error: "Translation worker exited before producing a result.",
-  }));
+  });
   const failedResponse = await fetch(`${base}/api/drafts/${draft.articleId}/translation`);
   const failed = (await failedResponse.json()).translation;
   assert.equal(failedResponse.status, 200);
@@ -595,16 +618,16 @@ test("saved draft can queue one private translation job", async (context) => {
 });
 
 test("accepted English revision queues bilingual audio jobs", async (context) => {
-  const { server, base, queueRoot, statesRoot } = await fixture({ sqliteDrafts: true });
+  const { server, database, base, queueRoot } = await fixture({ sqliteDrafts: true });
   context.after(() => server.close());
   const draft = (await (await fetch(`${base}/api/drafts`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
   })).json()).draft;
-  await writeFile(join(statesRoot, `${draft.articleId}.json`), JSON.stringify({
+  seedTranslation(database, draft, {
     schemaVersion: 1, articleId: draft.articleId, draftRevision: draft.revision,
     status: "completed", sourceRevision: "a".repeat(64),
     result: { title: "The Bears win", description: "Game summary.", body: "Complete article text." },
-  }), { mode: 0o600 });
+  });
   const unconfirmed = await fetch(`${base}/api/drafts/${draft.articleId}/audio`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ expectedRevision: draft.revision }),
@@ -629,11 +652,11 @@ test("an old upload-waiting draft can generate Spanish audio", async (context) =
   const draft = (await (await fetch(`${base}/api/drafts`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
   })).json()).draft;
-  await writeFile(join(statesRoot, `${draft.articleId}.json`), JSON.stringify({
+  seedTranslation(database, draft, {
     schemaVersion: 1, articleId: draft.articleId, draftRevision: draft.revision,
     status: "completed", sourceRevision: "a".repeat(64),
     result: { title: "The Bears win", description: "Game summary.", body: "Complete article text." },
-  }), { mode: 0o600 });
+  });
   const initial = await fetch(`${base}/api/drafts/${draft.articleId}/audio`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ expectedRevision: draft.revision, workflow: "preview", confirmReviewed: true }),

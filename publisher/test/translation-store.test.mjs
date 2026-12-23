@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { createDatabaseDraft } from "../lib/database-drafts.mjs";
 import { closeDatabase, openDatabase } from "../lib/database.mjs";
-import { databaseTranslationStore } from "../lib/translation-store.mjs";
+import { translationStore } from "../lib/translation-store.mjs";
 
 const owner = { title: "Título", description: "Descripción", body: "Artículo", category: "Bears", season: 2026, tags: [], status: "draft", featuredImage: {} };
 
@@ -20,7 +20,7 @@ test("SQLite translation store owns state while filesystem carries only worker p
   const database = await openDatabase(join(root, "publisher.sqlite"));
   try {
     const draft = createDatabaseDraft(database, owner);
-    const store = databaseTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot });
+    const store = translationStore({ database, queueRoot, jobsRoot, artifactsRoot });
     const queued = await store.queue({ draft, workflow: "preview" });
     assert.equal(queued.status, "queued");
     await assert.rejects(access(statesRoot), /ENOENT/);
@@ -56,7 +56,7 @@ test("translation timeout starts at the lease rather than queue admission", asyn
   await mkdir(jobsRoot); const database = await openDatabase(join(root, "publisher.sqlite"));
   try {
     const draft = createDatabaseDraft(database, owner);
-    const store = databaseTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot });
+    const store = translationStore({ database, queueRoot, jobsRoot, artifactsRoot });
     const queued = await store.queue({ draft });
     database.prepare("UPDATE jobs SET created_at = ?, available_at = ? WHERE id = ?")
       .run("2026-09-09T00:00:00.000Z", "2026-09-09T00:00:00.000Z", queued.jobId);
@@ -85,7 +85,7 @@ test("an owner correction never keeps the narration of the previous body", async
   await mkdir(jobsRoot); const database = await openDatabase(join(root, "publisher.sqlite"));
   try {
     const draft = createDatabaseDraft(database, owner);
-    const store = databaseTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot });
+    const store = translationStore({ database, queueRoot, jobsRoot, artifactsRoot });
     const queued = await store.queue({ draft });
     await rename(join(queueRoot, queued.jobId), join(jobsRoot, queued.jobId));
     const request = JSON.parse(await readFile(join(jobsRoot, queued.jobId, "request.json"), "utf8"));
@@ -119,7 +119,7 @@ test("a valid late result completes a translation the publisher already failed",
   await mkdir(jobsRoot); const database = await openDatabase(join(root, "publisher.sqlite"));
   try {
     const draft = createDatabaseDraft(database, owner);
-    const store = databaseTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot });
+    const store = translationStore({ database, queueRoot, jobsRoot, artifactsRoot });
     const queued = await store.queue({ draft });
     await rename(join(queueRoot, queued.jobId), join(jobsRoot, queued.jobId));
     await store.reconcile({ now: new Date("2026-09-09T00:00:00Z") });

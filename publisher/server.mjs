@@ -9,7 +9,7 @@ import { closeDatabase, openDatabase } from "./lib/database.mjs";
 import { databaseDraftStore, filesystemDraftStore } from "./lib/draft-store.mjs";
 import { contentTypeForName, MAX_IMAGE_BYTES, saveImage } from "./lib/uploads.mjs";
 import { acknowledgeAllNotifications, acknowledgeNotification, createNotification, listNotifications } from "./lib/notifications.mjs";
-import { databaseTranslationStore, filesystemTranslationStore } from "./lib/translation-store.mjs";
+import { translationStore as createTranslationStore } from "./lib/translation-store.mjs";
 import { audioStore as createAudioStore } from "./lib/audio-store.mjs";
 import { translationAcceptedForDraft, translationSourceRevision } from "./lib/translation-jobs.mjs";
 import { audioPolicyIsCurrent, ttsPolicyRevision, ttsPolicyRevisions, ttsRequestForLocale, ttsRequestsForDraft } from "./lib/tts-jobs.mjs";
@@ -241,7 +241,7 @@ export function createPublisherServer({
   queueRoot = join(dirname(draftsRoot), "queue"),
   statesRoot = join(dirname(draftsRoot), "states"),
   jobsRoot = join(dirname(dirname(draftsRoot)), "jobs"),
-  translationStore = filesystemTranslationStore({ queueRoot, statesRoot, jobsRoot }),
+  translationStore,
   audioStore,
   releasesRoot = join(dirname(draftsRoot), "releases"),
   releaseStore = filesystemReleaseStore({ queueRoot, statesRoot, releasesRoot }),
@@ -745,9 +745,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!database) throw new Error("PUBLISHER_DATABASE_PATH is required for publisher stores");
   const draftStore = database ? databaseDraftStore(database) : filesystemDraftStore(draftsRoot);
   const translationArtifactsRoot = process.env.PUBLISHER_TRANSLATION_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "translations");
-  const translationStore = database
-    ? databaseTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot: translationArtifactsRoot })
-    : filesystemTranslationStore({ queueRoot, statesRoot, jobsRoot });
+  const translationStore = createTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot: translationArtifactsRoot });
   const audioArtifactsRoot = process.env.PUBLISHER_AUDIO_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audio");
   const audioStore = createAudioStore({ database, queueRoot, jobsRoot, artifactsRoot: audioArtifactsRoot });
   const releaseStore = database

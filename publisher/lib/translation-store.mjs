@@ -11,22 +11,12 @@ import {
 import { writeTranslationArtifact } from "./translation-artifacts.mjs";
 import { markdownToNarrationScript, normalizeNarrationScript, plainNarrationText } from "./narration-scripts.mjs";
 import {
-  queueTranslation, readTranslationState, reconcileTranslations, renderEnglish,
-  translationRequestForDraft, translationSourceRevision, updateTranslationResult, writeTranslationRequest,
+  renderEnglish, translationRequestForDraft, translationSourceRevision, writeTranslationRequest,
   readTranslationProgress,
 } from "./translation-jobs.mjs";
 import { RUNNING_TRANSLATION_TIMEOUT_MS } from "./translation-timeouts.mjs";
 
 const TIMEOUT_MS = RUNNING_TRANSLATION_TIMEOUT_MS;
-
-export function filesystemTranslationStore({ queueRoot, statesRoot, jobsRoot }) {
-  return {
-    queue: ({ draft, workflow }) => queueTranslation({ draft, queueRoot, statesRoot, workflow }),
-    read: (articleId) => readTranslationState(statesRoot, articleId),
-    update: (articleId, _revision, result, draft) => updateTranslationResult(statesRoot, articleId, draft, result),
-    reconcile: ({ onComplete, onFailure }) => reconcileTranslations({ statesRoot, jobsRoot, onComplete, onFailure }),
-  };
-}
 
 async function optionalJson(path) {
   try { return JSON.parse(await readFile(path, "utf8")); }
@@ -41,7 +31,7 @@ function artifactValue(state, result, provenance, now, owner = {}) {
   };
 }
 
-export function databaseTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot }) {
+export function translationStore({ database, queueRoot, jobsRoot, artifactsRoot }) {
   return {
     async queue({ draft, workflow = "manual" }) {
       const jobId = `translation-${draft.articleId.replaceAll("-", "")}-r${draft.revision}-${randomUUID().slice(0, 8)}`;
@@ -135,3 +125,8 @@ export function databaseTranslationStore({ database, queueRoot, jobsRoot, artifa
     },
   };
 }
+
+// Compatibility for callers that already use the SQLite-specific name. This
+// is an alias to the only translation-store implementation, not a selector or
+// a second store.
+export const databaseTranslationStore = translationStore;
