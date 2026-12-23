@@ -5,7 +5,7 @@ import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
 
 import { completeDatabaseRelease, failDatabaseRelease, listActiveDatabaseReleases, queueDatabaseRelease, readDatabaseReleaseState, startDatabaseRelease } from "./database-releases.mjs";
-import { queueRelease, readReleaseState, reconcileReleases, zonedIso } from "./release-jobs.mjs";
+import { zonedIso } from "./release-jobs.mjs";
 import { contentTypeForName, validateImage } from "./uploads.mjs";
 
 const TIMEOUT_MS = 12 * 60 * 1000;
@@ -17,10 +17,6 @@ export async function repositorySourceCommit(repository) {
   const commit = stdout.trim();
   if (!GIT_COMMIT.test(commit)) throw new Error("repository source commit is invalid");
   return commit;
-}
-
-export function filesystemReleaseStore({ queueRoot, statesRoot, releasesRoot }) {
-  return { queue: (value) => queueRelease({ ...value, queueRoot, statesRoot }), read: (articleId) => readReleaseState(statesRoot, articleId), reconcile: (callbacks) => reconcileReleases({ statesRoot, releasesRoot, ...callbacks }) };
 }
 
 async function optionalJson(path) { try { return JSON.parse(await readFile(path, "utf8")); } catch (error) { if (error.code === "ENOENT") return null; throw error; } }
@@ -49,7 +45,7 @@ async function preserveImageArtifact({ draft, uploadsRoot, imagesRoot }) {
   return { id: `image:${draft.articleId}:r${draft.revision}:${sha256}`, path, sha256 };
 }
 
-export function databaseReleaseStore({ database, queueRoot, releasesRoot, uploadsRoot, imagesRoot, repository, resolveSourceCommit = repositorySourceCommit }) {
+export function releaseStore({ database, queueRoot, releasesRoot, uploadsRoot, imagesRoot, repository, resolveSourceCommit = repositorySourceCommit }) {
   return {
     async queue({ draft, translation, audio, settings, publishedAt, now = new Date() }) {
       const sourceCommit = await resolveSourceCommit(repository);
@@ -94,3 +90,7 @@ export function databaseReleaseStore({ database, queueRoot, releasesRoot, upload
     },
   };
 }
+
+// Compatibility for the protected release and end-to-end tests. This is an
+// alias to the only release-store implementation, not a second store.
+export const databaseReleaseStore = releaseStore;
