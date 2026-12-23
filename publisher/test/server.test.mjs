@@ -12,6 +12,7 @@ import {
   startDatabaseTranslation,
 } from "../lib/database-translations.mjs";
 import { audioStore } from "../lib/audio-store.mjs";
+import { audiogramStore as createAudiogramStore } from "../lib/audiogram-store.mjs";
 import { deploymentStore } from "../lib/deployment-store.mjs";
 import { databaseDraftStore, draftStore as createDraftStore } from "../lib/draft-store.mjs";
 import { releaseStore as createReleaseStore } from "../lib/release-store.mjs";
@@ -242,6 +243,7 @@ async function fixture({ draftStore, ...overrides } = {}) {
   const jobsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-jobs-"));
   const releasesRoot = await mkdtemp(join(tmpdir(), "fanaticosos-releases-"));
   const audioArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-audio-artifacts-"));
+  const audiogramArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-audiogram-artifacts-"));
   const imageArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-image-artifacts-"));
   const translationArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-translation-artifacts-"));
   const databaseRoot = await mkdtemp(join(tmpdir(), "fanaticosos-database-"));
@@ -263,6 +265,9 @@ async function fixture({ draftStore, ...overrides } = {}) {
       database, queueRoot, jobsRoot, artifactsRoot: translationArtifactsRoot,
     }),
     audioStore: overrides.audioStore ?? audioStore({ database, queueRoot, jobsRoot, artifactsRoot: audioArtifactsRoot }),
+    audiogramStore: overrides.audiogramStore ?? createAudiogramStore({
+      database, queueRoot, jobsRoot, artifactsRoot: audiogramArtifactsRoot,
+    }),
     releaseStore: overrides.releaseStore ?? createReleaseStore({
       database, queueRoot, releasesRoot, uploadsRoot, imagesRoot: imageArtifactsRoot,
       repository: draftsRoot, resolveSourceCommit: async () => "a".repeat(40),
