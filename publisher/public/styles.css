@@ -192,3 +192,13 @@ input:focus, textarea:focus { border-color: #ff8a3d; box-shadow: 0 0 0 3px #ff6a
 /* Still asking is not still working. */
 .publish-steps li[data-kind="checking"] { border-color: #2b4257; color: #8fa5b8; }
 .publish-steps li[data-kind="checking"]::before { content: "?"; background: #1b2f42; color: #93aabd; }
+
+/* The list row: the draft itself, and the way to put it out of sight. */
+.draft-row { display: flex; align-items: stretch; gap: 0.25rem; }
+.draft-row .draft { flex: 1 1 auto; }
+.draft-archive {
+  flex: 0 0 auto; width: 28px; border: 1px solid transparent; border-radius: 9px;
+  background: transparent; color: #7f94a8; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.draft-archive:hover { border-color: #6b2b2b; background: #2a1414; color: #f2b8b8; }
+.draft-archive:focus-visible { outline: 2px solid #4a7fb5; outline-offset: 1px; }

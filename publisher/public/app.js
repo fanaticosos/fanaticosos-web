@@ -647,7 +647,27 @@ async function refreshList() {
       if (draft.articleId !== current?.articleId && !confirmDiscardChanges()) return;
       await loadDraft(draft.articleId);
     });
-    return button;
+    // Out of sight, not destroyed: what was published keeps its history, so a
+    // draft is archived rather than deleted and the list simply stops showing
+    // it. An article the site is serving is refused by the publisher.
+    const archive = document.createElement("button");
+    archive.type = "button";
+    archive.className = "draft-archive";
+    archive.title = "Quitar de la lista";
+    archive.textContent = "×";
+    archive.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      if (!window.confirm(`¿Quitar «${draft.title}» de la lista? No se borra nada: queda archivado.`)) return;
+      try {
+        await request(`/api/drafts/${draft.articleId}/archive`, { method: "POST" });
+        if (draft.articleId === current?.articleId) { current = null; window.history.replaceState(null, "", "/"); }
+        await refreshList();
+      } catch (error) { showError(error.message); }
+    });
+    const row = document.createElement("div");
+    row.className = "draft-row";
+    row.append(button, archive);
+    return row;
   }));
   if (!drafts.length) list.textContent = "Todavía no hay borradores.";
 }
