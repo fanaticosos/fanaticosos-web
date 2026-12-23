@@ -2,6 +2,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { proofText } from "../../publisher/lib/release-proof.mjs";
 import { cp, lstat, mkdir, readFile, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -36,6 +37,8 @@ function validateRequest(value) {
   if (value.settings !== undefined) siteSettingsSchema.parse(value.settings);
   return value;
 }
+
+
 
 async function json(path) { return JSON.parse(await readFile(path, "utf8")); }
 async function sha256(path) { return createHash("sha256").update(await readFile(path)).digest("hex"); }
@@ -184,9 +187,32 @@ async function main() {
     es: Object.keys(release.files).length && release.files[`src/content/articles/es/${request.articleId}.md`].match(/\nslug: ([^\n]+)/)?.[1],
     en: release.files[`src/content/articles/en/${request.articleId}.md`].match(/\nslug: ([^\n]+)/)?.[1],
   };
-  for (const route of [join(temporary, "dist", "blog", slugs.es, "index.html"), join(temporary, "dist", "en", "blog", slugs.en, "index.html")]) {
+  // What the live article page has to say for itself.
+  //
+  // Production validation checks the two article routes for a successful,
+  // non-empty response and nothing more, because Cloudflare may transform HTML
+  // at the edge and a checksum would be wrong. That leaves the one thing the
+  // owner checks by eye unchecked by anything: a stale page answering 200 at
+  // the same URL passes. So each route carries a run of its own description,
+  // proved here against the page that was actually built. If neither the
+  // description nor the title survives into the HTML, the route carries no
+  // expectation and validation stays exactly as permissive as it is today:
+  // this can make a publication prove more, never fail for less.
+  const expectations = {};
+  const routePaths = { es: `/blog/${slugs.es}/`, en: `/en/blog/${slugs.en}/` };
+  const routeFiles = {
+    es: join(temporary, "dist", "blog", slugs.es, "index.html"),
+    en: join(temporary, "dist", "en", "blog", slugs.en, "index.html"),
+  };
+  for (const [locale, route] of Object.entries(routeFiles)) {
     const metadata = await lstat(route);
     if (!metadata.isFile()) throw new Error(`release route is missing: ${route}`);
+    const html = await readFile(route, "utf8");
+    const source = locale === "es" ? draft : translation?.result;
+    const proof = [source?.description, source?.title]
+      .map((value) => proofText(value))
+      .find((value) => value && html.includes(value));
+    if (proof) expectations[routePaths[locale]] = proof;
   }
   const requiredStaticFiles = [
     "dist/index.html", "dist/blog/index.html", "dist/participa/index.html",
@@ -203,7 +229,8 @@ async function main() {
     schemaVersion: 1, articleId: request.articleId, draftRevision: request.draftRevision,
     baseReleaseJobId,
     publishedAt: request.publishedAt, timezone: settings.timezone, commit: request.sourceCommit,
-    routes: { es: `/blog/${slugs.es}/`, en: `/en/blog/${slugs.en}/` },
+    routes: routePaths,
+    expectations,
     assets: copiedAssets,
     prose: articleProseDigest({ draft, translation }),
     application: {
