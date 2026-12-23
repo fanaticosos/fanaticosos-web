@@ -13,7 +13,7 @@ import {
 } from "../lib/database-translations.mjs";
 import { audioStore } from "../lib/audio-store.mjs";
 import { deploymentStore } from "../lib/deployment-store.mjs";
-import { databaseDraftStore } from "../lib/draft-store.mjs";
+import { databaseDraftStore, draftStore as createDraftStore } from "../lib/draft-store.mjs";
 import { translationStore as createTranslationStore } from "../lib/translation-store.mjs";
 import { translationRequestForDraft, translationSourceRevision } from "../lib/translation-jobs.mjs";
 import { audiogramRequiresWork, audiogramWithFreshness, audioByteRange, audioWithFreshness, createPublisherServer, crossSiteRejection, isJsonContentType, releaseArtifactsEligible, releaseWithFreshness, translationWithFreshness } from "../server.mjs";
@@ -232,7 +232,7 @@ test("completed audiograms are reused without announcing new work", () => {
   assert.equal(audiogramRequiresWork({ status: "failed" }), false);
 });
 
-async function fixture({ draftStore, sqliteDrafts = true, ...overrides } = {}) {
+async function fixture({ draftStore, ...overrides } = {}) {
   const draftsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-publisher-"));
   const uploadsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-uploads-"));
   const notificationsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-notifications-"));
@@ -244,7 +244,7 @@ async function fixture({ draftStore, sqliteDrafts = true, ...overrides } = {}) {
   const translationArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-translation-artifacts-"));
   const databaseRoot = await mkdtemp(join(tmpdir(), "fanaticosos-database-"));
   const database = await openDatabase(join(databaseRoot, "publisher.sqlite"));
-  const selectedDraftStore = draftStore ?? (sqliteDrafts ? databaseDraftStore(database) : undefined);
+  const selectedDraftStore = draftStore ?? createDraftStore(database);
   const siteSettingsPath = join(draftsRoot, "site-settings.json");
   const musicResolver = async () => ({
     title: "Bear Down, Chicago Bears",
@@ -618,7 +618,7 @@ test("saved draft can queue one private translation job", async (context) => {
 });
 
 test("accepted English revision queues bilingual audio jobs", async (context) => {
-  const { server, database, base, queueRoot } = await fixture({ sqliteDrafts: true });
+  const { server, database, base, queueRoot } = await fixture();
   context.after(() => server.close());
   const draft = (await (await fetch(`${base}/api/drafts`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
@@ -647,7 +647,7 @@ test("accepted English revision queues bilingual audio jobs", async (context) =>
 });
 
 test("an old upload-waiting draft can generate Spanish audio", async (context) => {
-  const { server, database, base, queueRoot, statesRoot } = await fixture({ sqliteDrafts: true });
+  const { server, database, base, queueRoot, statesRoot } = await fixture();
   context.after(() => server.close());
   const draft = (await (await fetch(`${base}/api/drafts`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
