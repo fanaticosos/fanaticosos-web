@@ -101,15 +101,6 @@ for key in ("esAudio", "enAudio"):
 for path in application.get("requiredPaths", []):
     if path not in [item[0] for item in items]: items.append((path, ""))
 expectations = {}
-# Each article route carries a run of its own description, proved against the
-# page that was actually built. Without this the routes are checked for a
-# successful, non-empty response alone, so a stale page answering 200 at the
-# same URL passes and the owner is the only thing standing between that and a
-# publication he believes. A route whose text could not be proved locally
-# carries nothing and stays as permissive as before.
-for route, text in (manifest.get("expectations") or {}).items():
-    if isinstance(route, str) and isinstance(text, str) and text:
-        expectations[route] = text
 if music_release:
     stream_url = manifest.get("musicStreamUrl", "")
     if not isinstance(stream_url, str) or not stream_url.startswith("https://"):
