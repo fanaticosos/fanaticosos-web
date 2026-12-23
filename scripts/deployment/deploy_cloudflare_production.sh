@@ -101,6 +101,14 @@ for key in ("esAudio", "enAudio"):
 for path in application.get("requiredPaths", []):
     if path not in [item[0] for item in items]: items.append((path, ""))
 expectations = {}
+# Each article route carries a run of its own description, proved against the
+# page that was actually built. Without this the routes are checked for a
+# successful, non-empty response alone, so a stale page answering 200 at the
+# same URL passes. A route whose text could not be proved locally carries
+# nothing and stays as permissive as before.
+for route, text in (manifest.get("expectations") or {}).items():
+    if isinstance(route, str) and isinstance(text, str) and text:
+        expectations[route] = text
 if music_release:
     stream_url = manifest.get("musicStreamUrl", "")
     if not isinstance(stream_url, str) or not stream_url.startswith("https://"):
@@ -262,7 +270,16 @@ readonly domains=("https://fanaticosos.com" "https://www.fanaticosos.com" "https
 readonly validation_deadline=$((SECONDS + 20 * 60))
 for domain in "${domains[@]}"; do
   for item in "${manifest_values[@]:1}"; do
-    IFS=$'\t' read -r path checksum expected <<<"$item"
+    # Tab is IFS whitespace, so read collapses the two tabs of a line whose
+    # checksum is empty, puts the expected text in checksum and leaves expected
+    # empty. On 2026-12-23 that compared a page's sha256 against the article's
+    # own prose, failed forty times and rolled a good publication back. The
+    # weekly song's homepage line has the same shape, so it was waiting to do
+    # the same there. Split the three fields by hand instead.
+    path="${item%%$'\t'*}"
+    item_rest="${item#*$'\t'}"
+    checksum="${item_rest%%$'\t'*}"
+    expected="${item_rest#*$'\t'}"
     passed=false
     # Cloudflare Pages aliases can lag behind the immutable deployment URL.
     # Wait up to two minutes per required artifact instead of accepting a
