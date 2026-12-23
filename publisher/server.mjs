@@ -10,7 +10,7 @@ import { databaseDraftStore, filesystemDraftStore } from "./lib/draft-store.mjs"
 import { contentTypeForName, MAX_IMAGE_BYTES, saveImage } from "./lib/uploads.mjs";
 import { acknowledgeAllNotifications, acknowledgeNotification, createNotification, listNotifications } from "./lib/notifications.mjs";
 import { databaseTranslationStore, filesystemTranslationStore } from "./lib/translation-store.mjs";
-import { databaseAudioStore, filesystemAudioStore } from "./lib/audio-store.mjs";
+import { audioStore as createAudioStore } from "./lib/audio-store.mjs";
 import { translationAcceptedForDraft, translationSourceRevision } from "./lib/translation-jobs.mjs";
 import { audioPolicyIsCurrent, ttsPolicyRevision, ttsPolicyRevisions, ttsRequestForLocale, ttsRequestsForDraft } from "./lib/tts-jobs.mjs";
 import { ttsPreflight } from "./lib/tts-preflight.mjs";
@@ -242,7 +242,7 @@ export function createPublisherServer({
   statesRoot = join(dirname(draftsRoot), "states"),
   jobsRoot = join(dirname(dirname(draftsRoot)), "jobs"),
   translationStore = filesystemTranslationStore({ queueRoot, statesRoot, jobsRoot }),
-  audioStore = filesystemAudioStore({ queueRoot, statesRoot, jobsRoot }),
+  audioStore,
   releasesRoot = join(dirname(draftsRoot), "releases"),
   releaseStore = filesystemReleaseStore({ queueRoot, statesRoot, releasesRoot }),
   deploymentStore,
@@ -742,21 +742,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const siteSettingsPath = process.env.PUBLISHER_SITE_SETTINGS_PATH ?? join(HERE, ".local-site-settings.json");
   const databasePath = process.env.PUBLISHER_DATABASE_PATH;
   const database = databasePath ? await openDatabase(databasePath) : null;
+  if (!database) throw new Error("PUBLISHER_DATABASE_PATH is required for publisher stores");
   const draftStore = database ? databaseDraftStore(database) : filesystemDraftStore(draftsRoot);
   const translationArtifactsRoot = process.env.PUBLISHER_TRANSLATION_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "translations");
   const translationStore = database
     ? databaseTranslationStore({ database, queueRoot, jobsRoot, artifactsRoot: translationArtifactsRoot })
     : filesystemTranslationStore({ queueRoot, statesRoot, jobsRoot });
   const audioArtifactsRoot = process.env.PUBLISHER_AUDIO_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audio");
-  const audioStore = database
-    ? databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoot: audioArtifactsRoot })
-    : filesystemAudioStore({ queueRoot, statesRoot, jobsRoot });
+  const audioStore = createAudioStore({ database, queueRoot, jobsRoot, artifactsRoot: audioArtifactsRoot });
   const releaseStore = database
     ? databaseReleaseStore({ database, queueRoot, releasesRoot, uploadsRoot,
       imagesRoot: process.env.PUBLISHER_IMAGE_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "images"),
       repository: join(HERE, "..") })
     : filesystemReleaseStore({ queueRoot, statesRoot, releasesRoot });
-  if (!database) throw new Error("PUBLISHER_DATABASE_PATH is required for deployments");
   const deploymentStore = createDeploymentStore({ database, queueRoot, releasesRoot });
   const audiogramStore = database ? databaseAudiogramStore({ database, queueRoot, jobsRoot,
     artifactsRoot: process.env.PUBLISHER_AUDIOGRAM_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audiograms") })

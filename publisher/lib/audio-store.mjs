@@ -7,21 +7,10 @@ import {
   completeDatabaseAudio, databaseAudioFile, failDatabaseAudio, listActiveDatabaseAudio,
   queueDatabaseAudio, queueDatabaseAudioLocale, readDatabaseAudioState, startDatabaseAudio,
 } from "./database-audio.mjs";
-import { saveSpanishAudio, writeSpanishAudioJob } from "./spanish-audio-upload.mjs";
-import { audioFileForState, queueTts, queueTtsLocale, readTtsState, readWorkerProgress, reconcileTts, ttsRequestForLocale, ttsRequestsForDraft } from "./tts-jobs.mjs";
+import { writeSpanishAudioJob } from "./spanish-audio-upload.mjs";
+import { readWorkerProgress, ttsRequestForLocale, ttsRequestsForDraft } from "./tts-jobs.mjs";
 
 const TIMEOUT_MS = 17 * 60 * 1000;
-
-export function filesystemAudioStore({ queueRoot, statesRoot, jobsRoot }) {
-  return {
-    queue: (value) => queueTts({ ...value, queueRoot, statesRoot }),
-    queueLocale: (value) => queueTtsLocale({ ...value, queueRoot, statesRoot }),
-    read: (articleId) => readTtsState(statesRoot, articleId),
-    file: (state, locale) => audioFileForState(state, locale, jobsRoot),
-    reconcile: (callbacks) => reconcileTts({ statesRoot, jobsRoot, ...callbacks }),
-    uploadSpanish: (value) => saveSpanishAudio({ ...value, jobsRoot, statesRoot }),
-  };
-}
 
 async function optionalJson(path) {
   try { return JSON.parse(await readFile(path, "utf8")); }
@@ -87,7 +76,7 @@ async function preserveArtifact(artifactsRoot, active, result, sourcePath) {
   return path;
 }
 
-export function databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoot }) {
+export function audioStore({ database, queueRoot, jobsRoot, artifactsRoot }) {
   return {
     async queue({ draft, translation, policyRevision, workflow = "manual" }) {
       const requests = ttsRequestsForDraft(draft, translation); const article = draft.articleId.replaceAll("-", "");
@@ -104,7 +93,13 @@ export function databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoo
     async queueLocale({ draft, translation, locale, policyRevision }) {
       const request = ttsRequestForLocale(draft, translation, locale);
       const jobId = `tts-${locale}-${draft.articleId.replaceAll("-", "")}-r${draft.revision}-${randomUUID().slice(0, 8)}`;
-      const state = queueDatabaseAudioLocale(database, { draft, request, locale, policyRevision, jobId });
+      let previous;
+      try { previous = readDatabaseAudioState(database, draft.articleId); }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
+      const state = queueDatabaseAudioLocale(database, {
+        draft, request, locale, policyRevision, jobId,
+        workflow: previous?.workflow ?? "audio-regeneration",
+      });
       const job = state.jobs[locale];
       if (job.status === "queued") {
         try { await ensureQueuedRequest(queueRoot, job.jobId, request); }
@@ -163,3 +158,7 @@ export function databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoo
     },
   };
 }
+
+// Compatibility for the end-to-end road test. This is an alias to the only
+// audio-store implementation, not a runtime selector or a second store.
+export const databaseAudioStore = audioStore;
