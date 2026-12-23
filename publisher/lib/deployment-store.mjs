@@ -36,7 +36,20 @@ export function deploymentStore({ database, queueRoot, releasesRoot }) {
       if (!active) return readDatabaseDeploymentState(database, articleId);
       const root = join(releasesRoot, active.releaseJobId);
       const receipt = await optionalJson(join(root, "cloudflare-production.json"));
-      if (receipt) {
+      // The receipt is keyed to the release, not to the attempt, and a failed
+      // attempt leaves its receipt beside the immutable release. Without this
+      // guard a retry adopted the previous attempt's receipt on its first
+      // reconciliation and reported the article published, with that
+      // attempt's URL, seconds after being queued and before a single byte
+      // was uploaded. If the first upload had been rolled back by a failed
+      // verification, the owner was told "published" while the site went on
+      // serving the old article, with nothing to notice it by. A receipt
+      // validated before this attempt existed belongs to an older one; the
+      // same comparison already guards the failure file below.
+      const receiptBelongsToThisAttempt = receipt
+        && Number.isFinite(Date.parse(receipt.validatedAt ?? ""))
+        && Date.parse(receipt.validatedAt) >= Date.parse(active.createdAt);
+      if (receiptBelongsToThisAttempt) {
         if (active.status === "queued") startDatabaseDeployment(database, active.jobId, now);
         return completeDatabaseDeployment(database, active.jobId, receipt, now);
       }
