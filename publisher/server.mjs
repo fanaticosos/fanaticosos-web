@@ -19,7 +19,7 @@ import { articleProseDigest } from "./lib/release.mjs";
 import { publicationProblems } from "./lib/publication-checks.mjs";
 import { rebaseReusableArtifacts } from "./lib/artifact-revisions.mjs";
 import { databaseReleaseStore, filesystemReleaseStore } from "./lib/release-store.mjs";
-import { databaseDeploymentStore, filesystemDeploymentStore } from "./lib/deployment-store.mjs";
+import { deploymentStore as createDeploymentStore } from "./lib/deployment-store.mjs";
 import { resolveWeeklySong } from "./lib/music-settings.mjs";
 import { databaseMusicStore, filesystemMusicStore } from "./lib/music-store.mjs";
 import { databaseAudiogramStore, filesystemAudiogramStore } from "./lib/audiogram-store.mjs";
@@ -245,7 +245,7 @@ export function createPublisherServer({
   audioStore = filesystemAudioStore({ queueRoot, statesRoot, jobsRoot }),
   releasesRoot = join(dirname(draftsRoot), "releases"),
   releaseStore = filesystemReleaseStore({ queueRoot, statesRoot, releasesRoot }),
-  deploymentStore = filesystemDeploymentStore({ queueRoot, statesRoot, releasesRoot }),
+  deploymentStore,
   audiogramStore = filesystemAudiogramStore({ queueRoot, statesRoot, jobsRoot }),
   ttsProductionPath = DEFAULT_TTS_PRODUCTION,
   ttsPronunciationsPath = DEFAULT_TTS_PRONUNCIATIONS,
@@ -756,9 +756,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       imagesRoot: process.env.PUBLISHER_IMAGE_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "images"),
       repository: join(HERE, "..") })
     : filesystemReleaseStore({ queueRoot, statesRoot, releasesRoot });
-  const deploymentStore = database
-    ? databaseDeploymentStore({ database, queueRoot, releasesRoot })
-    : filesystemDeploymentStore({ queueRoot, statesRoot, releasesRoot });
+  if (!database) throw new Error("PUBLISHER_DATABASE_PATH is required for deployments");
+  const deploymentStore = createDeploymentStore({ database, queueRoot, releasesRoot });
   const audiogramStore = database ? databaseAudiogramStore({ database, queueRoot, jobsRoot,
     artifactsRoot: process.env.PUBLISHER_AUDIOGRAM_ARTIFACTS_ROOT ?? join(dirname(draftsRoot), "artifacts", "audiograms") })
     : filesystemAudiogramStore({ queueRoot, statesRoot, jobsRoot });
