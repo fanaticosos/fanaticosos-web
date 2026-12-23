@@ -31,6 +31,7 @@ const {
 
 const canonicalUrl = new URL(canonicalPath, Astro.site);
 const imageUrl = new URL(image, Astro.site);
+const googleAnalyticsMeasurementId = "G-Q0TVFCJS6M";
 const serializedStructuredData = structuredData
   ? JSON.stringify(structuredData).replaceAll("<", "\\u003c")
   : undefined;
@@ -62,6 +63,20 @@ const serializedStructuredData = structuredData
       ))
     }
     {serializedStructuredData && <script is:inline type="application/ld+json" set:html={serializedStructuredData} />}
+    <link rel="preconnect" href="https://www.googletagmanager.com" />
+    <script
+      is:inline
+      async
+      src={`https://www.googletagmanager.com/gtag/js?id=${googleAnalyticsMeasurementId}`}
+    ></script>
+    <script is:inline define:vars={{ googleAnalyticsMeasurementId }}>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        dataLayer.push(arguments);
+      }
+      gtag("js", new Date());
+      gtag("config", googleAnalyticsMeasurementId);
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
