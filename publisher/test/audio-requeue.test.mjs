@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { databaseAudioStore } from "../lib/audio-store.mjs";
+import { audioStore } from "../lib/audio-store.mjs";
 import { createDatabaseDraft } from "../lib/database-drafts.mjs";
 import { closeDatabase, openDatabase } from "../lib/database.mjs";
 
@@ -17,7 +17,7 @@ async function fixture() {
   await mkdir(jobsRoot);
   const database = await openDatabase(join(root, "publisher.sqlite"));
   const draft = createDatabaseDraft(database, FIELDS);
-  return { root, queueRoot, jobsRoot, database, draft, store: databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoot }) };
+  return { root, queueRoot, jobsRoot, database, draft, store: audioStore({ database, queueRoot, jobsRoot, artifactsRoot }) };
 }
 
 test("asking again for an audio whose queue entry was lost puts it back in the queue", async () => {

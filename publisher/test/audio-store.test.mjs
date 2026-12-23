@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { databaseAudioStore } from "../lib/audio-store.mjs";
+import { audioStore } from "../lib/audio-store.mjs";
 import { createDatabaseDraft } from "../lib/database-drafts.mjs";
 import { closeDatabase, openDatabase } from "../lib/database.mjs";
 
@@ -17,7 +17,7 @@ test("SQLite audio store owns state while filesystem carries only worker payload
   try {
     const draft = createDatabaseDraft(database, { title: "Título", description: "Resumen", body: "Artículo", category: "Bears", season: 2026, tags: [], status: "draft", featuredImage: {} });
     const translation = { status: "completed", draftRevision: 1, sourceRevision: "a".repeat(64), result: { title: "Title", description: "Summary", body: "Article" } };
-    const store = databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoot });
+    const store = audioStore({ database, queueRoot, jobsRoot, artifactsRoot });
     const queued = await store.queue({ draft, translation, policyRevision: "b".repeat(64), workflow: "preview" });
     assert.equal(queued.status, "queued"); await assert.rejects(access(statesRoot), /ENOENT/);
     for (const locale of ["es", "en"]) {
@@ -50,7 +50,7 @@ test("SQLite audio state exposes sanitized worker progress for running jobs", as
   try {
     const draft = createDatabaseDraft(database, { title: "Título", description: "Resumen", body: "Artículo", category: "Bears", season: 2026, tags: [], status: "draft", featuredImage: {} });
     const translation = { status: "completed", draftRevision: 1, sourceRevision: "a".repeat(64), result: { title: "Title", description: "Summary", body: "Article" } };
-    const store = databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoot });
+    const store = audioStore({ database, queueRoot, jobsRoot, artifactsRoot });
     const queued = await store.queue({ draft, translation, policyRevision: "b".repeat(64), workflow: "preview" });
     const jobId = queued.jobs.es.jobId;
     await rename(join(queueRoot, jobId), join(jobsRoot, jobId));
@@ -76,7 +76,7 @@ test("SQLite audio reconciliation consumes bounded worker failure evidence", asy
   try {
     const draft = createDatabaseDraft(database, { title: "Título", description: "Resumen", body: "Artículo", category: "Bears", season: 2026, tags: [], status: "draft", featuredImage: {} });
     const translation = { status: "completed", draftRevision: 1, sourceRevision: "a".repeat(64), result: { title: "Title", description: "Summary", body: "Article" } };
-    const store = databaseAudioStore({ database, queueRoot, jobsRoot, artifactsRoot });
+    const store = audioStore({ database, queueRoot, jobsRoot, artifactsRoot });
     const queued = await store.queue({ draft, translation, policyRevision: "b".repeat(64), workflow: "preview" });
     for (const locale of ["es", "en"]) await rename(join(queueRoot, queued.jobs[locale].jobId), join(jobsRoot, queued.jobs[locale].jobId));
     await writeFile(join(jobsRoot, queued.jobs.es.jobId, "failure.json"), JSON.stringify({ schemaVersion: 1, error: "La generación de audio no pudo completarse." }));

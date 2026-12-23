@@ -5,6 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { closeDatabase, openDatabase } from "../lib/database.mjs";
+import { completeDatabaseAudio, startDatabaseAudio } from "../lib/database-audio.mjs";
+import { audioStore } from "../lib/audio-store.mjs";
 import { deploymentStore } from "../lib/deployment-store.mjs";
 import { databaseDraftStore } from "../lib/draft-store.mjs";
 import { translationSourceRevision } from "../lib/translation-jobs.mjs";
@@ -211,7 +213,7 @@ test("completed audiograms are reused without announcing new work", () => {
   assert.equal(audiogramRequiresWork({ status: "failed" }), false);
 });
 
-async function fixture({ draftStore, ...overrides } = {}) {
+async function fixture({ draftStore, sqliteDrafts = false, ...overrides } = {}) {
   const draftsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-publisher-"));
   const uploadsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-uploads-"));
   const notificationsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-notifications-"));
@@ -219,8 +221,10 @@ async function fixture({ draftStore, ...overrides } = {}) {
   const statesRoot = await mkdtemp(join(tmpdir(), "fanaticosos-states-"));
   const jobsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-jobs-"));
   const releasesRoot = await mkdtemp(join(tmpdir(), "fanaticosos-releases-"));
+  const audioArtifactsRoot = await mkdtemp(join(tmpdir(), "fanaticosos-audio-artifacts-"));
   const databaseRoot = await mkdtemp(join(tmpdir(), "fanaticosos-database-"));
   const database = await openDatabase(join(databaseRoot, "publisher.sqlite"));
+  const selectedDraftStore = sqliteDrafts ? databaseDraftStore(database) : draftStore;
   const siteSettingsPath = join(draftsRoot, "site-settings.json");
   const musicResolver = async () => ({
     title: "Bear Down, Chicago Bears",
@@ -231,15 +235,16 @@ async function fixture({ draftStore, ...overrides } = {}) {
     streamUrl: "https://music.fanaticosos.com/share/s/stream-token",
   });
   const server = createPublisherServer({
-    draftsRoot, draftStore, uploadsRoot, notificationsRoot, queueRoot, statesRoot, jobsRoot,
+    draftsRoot, draftStore: selectedDraftStore, uploadsRoot, notificationsRoot, queueRoot, statesRoot, jobsRoot,
     releasesRoot, siteSettingsPath, musicResolver,
+    audioStore: overrides.audioStore ?? audioStore({ database, queueRoot, jobsRoot, artifactsRoot: audioArtifactsRoot }),
     deploymentStore: overrides.deploymentStore ?? deploymentStore({ database, queueRoot, releasesRoot }),
     ...overrides,
   });
   server.once("close", () => closeDatabase(database));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
-  return { server, base: `http://127.0.0.1:${port}`, draftsRoot, queueRoot, statesRoot, siteSettingsPath };
+  return { server, database, base: `http://127.0.0.1:${port}`, draftsRoot, queueRoot, statesRoot, siteSettingsPath };
 }
 
 test("concurrent publisher reconciliation shares one in-flight pass", async (context) => {
@@ -590,7 +595,7 @@ test("saved draft can queue one private translation job", async (context) => {
 });
 
 test("accepted English revision queues bilingual audio jobs", async (context) => {
-  const { server, base, queueRoot, statesRoot } = await fixture();
+  const { server, base, queueRoot, statesRoot } = await fixture({ sqliteDrafts: true });
   context.after(() => server.close());
   const draft = (await (await fetch(`${base}/api/drafts`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
@@ -619,7 +624,7 @@ test("accepted English revision queues bilingual audio jobs", async (context) =>
 });
 
 test("an old upload-waiting draft can generate Spanish audio", async (context) => {
-  const { server, base, queueRoot, statesRoot } = await fixture();
+  const { server, database, base, queueRoot, statesRoot } = await fixture({ sqliteDrafts: true });
   context.after(() => server.close());
   const draft = (await (await fetch(`${base}/api/drafts`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
@@ -634,10 +639,16 @@ test("an old upload-waiting draft can generate Spanish audio", async (context) =
     body: JSON.stringify({ expectedRevision: draft.revision, workflow: "preview", confirmReviewed: true }),
   });
   const state = (await initial.json()).audio;
-  state.status = "awaiting-upload";
-  state.jobs.es = { status: "awaiting-upload" };
-  state.jobs.en = { ...state.jobs.en, status: "completed", result: { file: "en.mp3", sha256: "e".repeat(64) } };
-  await writeFile(join(statesRoot, `audio-${draft.articleId}.json`), JSON.stringify(state), { mode: 0o600 });
+  const enResult = { file: "en.mp3", sha256: "e".repeat(64) };
+  const now = new Date();
+  startDatabaseAudio(database, state.jobs.en.jobId, "test", new Date(now.getTime() + 60_000), now);
+  completeDatabaseAudio(database, {
+    jobId: state.jobs.en.jobId, result: enResult, artifactPath: join(statesRoot, "en.mp3"),
+    checksumSha256: enResult.sha256, now,
+  });
+  const spanish = database.prepare("SELECT artifact_id FROM jobs WHERE id = ?").get(state.jobs.es.jobId);
+  database.prepare("DELETE FROM jobs WHERE id = ?").run(state.jobs.es.jobId);
+  database.prepare("DELETE FROM artifacts WHERE id = ?").run(spanish.artifact_id);
 
   const response = await fetch(`${base}/api/drafts/${draft.articleId}/audio/es`, {
     method: "POST", headers: { "Content-Type": "application/json" },
